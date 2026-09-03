@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "efficient-dev-skills",
+  "description": "Iddo Kuperman's Claude Code skills for building software with craft: UI motion design and senior-engineer coding discipline.",
+  "owner": { "name": "Iddo Kuperman" },
+  "plugins": [
+    {
+      "name": "efficient-dev-skills",
+      "description": "motion-design (UI animation & micro-interaction craft) + engineering-principles (simplicity-first, surgical coding discipline).",
+      "source": "./plugins/efficient-dev-skills",
+      "category": "development",
+      "author": { "name": "Iddo Kuperman" }
+    }
+  ]
+}
