@@ -1,0 +1,50 @@
+"use client";
+import type { Angle, HaircutSpec } from "./types";
+
+export const blobToBase64 = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(",")[1]);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+
+export type GenerateResult = { ok: true; blob: Blob } | { ok: false; manual: boolean; error: string };
+
+/** Ask the server to edit ONE original photo. Returns manual=true when no image API key is configured. */
+export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle): Promise<GenerateResult> {
+  const { blobToCanvas, canvasToBlob } = await import("./faceLock");
+  const small = await canvasToBlob(await blobToCanvas(photo, 1280));
+  const res = await fetch("/api/generate", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      angle,
+      spec,
+      image: await blobToBase64(small),
+      refs: await Promise.all(refs.slice(0, 2).map(async (r) => blobToBase64(await canvasToBlob(await blobToCanvas(r, 768))))),
+    }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 501) return { ok: false, manual: true, error: json.error ?? "" };
+  if (!res.ok || !json.image) return { ok: false, manual: false, error: json.error ?? `שגיאה ${res.status}` };
+  const bin = Uint8Array.from(atob(json.image), (c) => c.charCodeAt(0));
+  return { ok: true, blob: new Blob([bin], { type: json.mime ?? "image/png" }) };
+}
+
+export async function parseRequest(text: string, current: HaircutSpec): Promise<{ spec: HaircutSpec; source: "ai" | "basic" }> {
+  const res = await fetch("/api/parse", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text, current }),
+  });
+  return res.json();
+}
+
+export async function serverStatus(): Promise<{ imageApi: boolean; textApi: boolean }> {
+  try {
+    return await (await fetch("/api/generate")).json();
+  } catch {
+    return { imageApi: false, textApi: false };
+  }
+}
