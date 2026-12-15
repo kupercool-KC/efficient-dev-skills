@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ANGLES, changesBeard, type Angle, type Client, type HaircutSpec, type HairProfile, type Session } from "@/lib/types";
@@ -140,7 +141,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     const r = await specFromPhoto(f, spec);
     setParsing(false);
     if (r.spec) await show(r.spec);
-    else setPhotoErr(r.error === "no-text-api" ? "כדי לקרוא תמונת השראה צריך מפתח Gemini מחובר." : `לא הצלחתי לקרוא את התמונה: ${r.error}`);
+    else setPhotoErr(r.error === "no-text-api" ? "קריאת תמונת השראה לא זמינה כרגע." : `לא הצלחתי לקרוא את התמונה: ${r.error}`);
   };
 
   const runAnalysis = useCallback(async () => {
@@ -212,8 +213,8 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
           <div className="row spread" style={{ minHeight: 26 }}>
             <b className="small">{session ? specTitle(session.spec) : "התמונה המקורית. בחרו תספורת כדי לראות אותה כאן."}</b>
             {result && (session!.locked[angle]
-              ? <span className="badge ok">🔒 הפנים המקוריות</span>
-              : <span className="badge warn">בזווית הזו אין פנים לנעול</span>)}
+              ? <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>
+              : <span className="badge warn">בזווית הזו לא רואים פנים</span>)}
           </div>
           {err && st === "error" && (
             <div className="notice">לא הצלחתי ליצור את התמונה: {err} <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
@@ -281,7 +282,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
             </div>
             {api?.textApi && (
               <label className="btn small" style={{ justifySelf: "start" }}>
-                📷 יש לי תמונת השראה
+                <Icon name="camera" /> יש לי תמונת השראה
                 <input hidden type="file" accept="image/*" onChange={(e) => { fromPhoto(e.target.files?.[0]); e.target.value = ""; }} />
               </label>
             )}
@@ -312,7 +313,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
               router.push("/studio");
             }}>מחיקת לקוח</button>
           </div>
-          {api && !api.imageApi && <p className="muted small" style={{ margin: 0 }}>מצב חינמי ידני: התמונה נוצרת באתר Gemini, והאתר נועל את הפנים המקוריות.</p>}
+          {api && !api.imageApi && <p className="muted small" style={{ margin: 0 }}>ההדמיה נוצרת כרגע בשלבים ידניים, והפנים המקוריות נשמרות.</p>}
         </aside>
       </div>
 
@@ -320,7 +321,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
       <section className={`panel stack ${session?.approved ? "approved" : ""}`} id="barber-card">
         <div className="row spread">
           <div>
-            <h2 style={{ margin: 0 }}>{women ? "כרטיס למעצב השיער" : "כרטיס לספר"}{session?.approved ? " · מאושר ✓" : ""}</h2>
+            <h2 style={{ margin: 0 }}>{women ? "הנחיות למעצב השיער" : "הנחיות לספר"}{session?.approved ? " · מאושר ✓" : ""}</h2>
             <span className="muted small">{client.name} · {specTitle(session?.spec ?? spec)}</span>
           </div>
           {session?.approved && <ShareButtons client={client} session={session} />}
@@ -376,10 +377,10 @@ function HairAnalysis({ profile, analyzing, error, onRun, onPick }: {
       <div className="row spread">
         <h2 style={{ margin: 0 }}>מה רואים בתמונות</h2>
         <button className="btn small ghost" disabled={analyzing} onClick={onRun}>
-          {analyzing ? <><span className="spin" /> מנתח…</> : profile ? "נתח שוב" : "נתח"}
+          {analyzing ? <><span className="spin" /> בודק…</> : profile ? "בדוק שוב" : "בדוק תמונות"}
         </button>
       </div>
-      {error && <div className="notice small">הניתוח נכשל: {error}</div>}
+      {error && <div className="notice small">הבדיקה לא הצליחה: {error}</div>}
       {profile && (
         <>
           <p className="small" style={{ margin: 0 }}>{facts.join(" · ")}</p>

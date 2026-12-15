@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import { useEffect, useState } from "react";
 
 // The landing visual: one person, the same face, and the haircut changing on top of it.
@@ -83,7 +84,7 @@ export function HeroReel() {
           ))}
         </svg>
       )}
-      <span className="badge ok lock">🔒 אותן פנים, רק התספורת מתחלפת</span>
+      <span className="badge ok lock"><Icon name="lock" size={13} /> אותן פנים, רק התספורת מתחלפת</span>
       <div className="cap">
         <div className="line">
           <b>{s.title}</b>

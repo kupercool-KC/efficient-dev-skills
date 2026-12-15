@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ANGLES, type Angle, type Client, type Gender } from "@/lib/types";
@@ -64,7 +65,7 @@ export default function NewClient() {
                 </>
               ) : (
                 <div style={{ padding: 10 }}>
-                  <div style={{ fontSize: 28 }}>📷</div>
+                  <Icon name="camera" size={28} />
                   <b>{a.label}{a.required ? "" : " (רשות)"}</b>
                   <div className="muted small">{a.hint}</div>
                 </div>
@@ -75,13 +76,13 @@ export default function NewClient() {
           ))}
         </div>
         {faceOk.front === false && <div className="notice">לא זיהיתי פנים בתמונת החזית. כדאי לצלם שוב, מקרוב ובאור טוב יותר.</div>}
-        {faceOk.front === true && <span className="badge ok">✓ הפנים בחזית זוהו, אפשר לנעול אותן</span>}
+        {faceOk.front === true && <span className="badge ok">✓ הפנים בחזית נקלטו טוב</span>}
       </div>
 
       <div className="panel stack">
         <div>
           <h2>תמונות פנים נוספות (רשות)</h2>
-          <p className="muted small" style={{ margin: 0 }}>עד 3 סלפי רגילים. עוזרות למודל לזהות את הפנים, לא משמשות לעריכה.</p>
+          <p className="muted small" style={{ margin: 0 }}>עד 3 סלפי רגילים. עוזרות לדייק את הפנים, לא משמשות לעריכה.</p>
         </div>
         <div className="row">
           {extras.map((b, i) => (

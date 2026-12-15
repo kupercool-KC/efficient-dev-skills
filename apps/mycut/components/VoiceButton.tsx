@@ -1,4 +1,5 @@
 "use client";
+import { Icon } from "@/components/Icon";
 import { useRef, useState } from "react";
 
 type SR = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void;
@@ -27,7 +28,7 @@ export function VoiceButton({ onText }: { onText: (t: string) => void }) {
   };
   return (
     <button type="button" className={`btn mic ${on ? "on" : ""}`} onClick={toggle} aria-label="הקלטה">
-      {on ? "מקליט… לחץ לסיום" : "🎙 הקלטה"}
+      {on ? "מקליט… לחץ לסיום" : <><Icon name="mic" /> הקלטה</>}
     </button>
   );
 }
