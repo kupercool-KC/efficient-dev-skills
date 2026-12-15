@@ -38,4 +38,20 @@ export type Client = {
   photos: Partial<Record<Angle, Blob>>;
   extras: Blob[];
   sessions: Session[];
+  profile?: HairProfile; // AI analysis of the original photos
+};
+
+/** What the AI sees in the ORIGINAL photos. Hebrew fields are for the barber; promptNotes go into every edit prompt. */
+export type HairProfile = {
+  hairColor: string;
+  texture: string;
+  density: string;
+  currentLength: string;
+  hairline: string;
+  faceShape: string;
+  beard: string;
+  recommendations: string[]; // Hebrew haircut ideas, each usable as a request
+  photoIssues: { angle: Angle; issue: string }[]; // Hebrew
+  promptNotes: string; // English, hair facts the image edit must respect
+  analyzedAt: number;
 };

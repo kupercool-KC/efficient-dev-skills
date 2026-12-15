@@ -2,8 +2,11 @@
 const BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 export const IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image";
-export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || "gemini-2.5-flash";
+// Free tier covers this model (text and image input, text output). Image OUTPUT models have no free tier.
+export const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || "gemini-3.5-flash-lite";
 export const hasKey = () => Boolean(process.env.GEMINI_API_KEY);
+/** Image generation is paid only, so it stays off unless explicitly enabled on a paid key. */
+export const hasImageApi = () => hasKey() && process.env.GEMINI_IMAGE_API === "on";
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
 

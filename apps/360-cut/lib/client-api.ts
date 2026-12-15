@@ -1,5 +1,5 @@
 "use client";
-import type { Angle, HaircutSpec } from "./types";
+import type { Angle, Client, HaircutSpec, HairProfile } from "./types";
 
 export const blobToBase64 = (b: Blob) =>
   new Promise<string>((res, rej) => {
@@ -12,7 +12,7 @@ export const blobToBase64 = (b: Blob) =>
 export type GenerateResult = { ok: true; blob: Blob } | { ok: false; manual: boolean; error: string };
 
 /** Ask the server to edit ONE original photo. Returns manual=true when no image API key is configured. */
-export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle): Promise<GenerateResult> {
+export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle, profile?: HairProfile): Promise<GenerateResult> {
   const { blobToCanvas, canvasToBlob } = await import("./faceLock");
   const small = await canvasToBlob(await blobToCanvas(photo, 1280));
   const res = await fetch("/api/generate", {
@@ -21,6 +21,7 @@ export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, ang
     body: JSON.stringify({
       angle,
       spec,
+      profile,
       image: await blobToBase64(small),
       refs: await Promise.all(refs.slice(0, 2).map(async (r) => blobToBase64(await canvasToBlob(await blobToCanvas(r, 768))))),
     }),
@@ -47,4 +48,21 @@ export async function serverStatus(): Promise<{ imageApi: boolean; textApi: bool
   } catch {
     return { imageApi: false, textApi: false };
   }
+}
+
+/** Send the original photos (resized) for a free-tier AI hair analysis. */
+export async function analyze(client: Client): Promise<{ profile?: HairProfile; error?: string }> {
+  const { blobToCanvas, canvasToBlob } = await import("./faceLock");
+  const photos: Partial<Record<Angle, string>> = {};
+  for (const [a, b] of Object.entries(client.photos) as [Angle, Blob][]) {
+    photos[a] = await blobToBase64(await canvasToBlob(await blobToCanvas(b, 896)));
+  }
+  const res = await fetch("/api/analyze", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ photos }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { error: res.status === 501 ? "no-key" : json.error ?? `שגיאה ${res.status}` };
+  return { profile: json.profile };
 }

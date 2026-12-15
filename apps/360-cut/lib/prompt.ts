@@ -1,4 +1,4 @@
-import type { Angle, HaircutSpec } from "./types";
+import type { Angle, HaircutSpec, HairProfile } from "./types";
 
 const SIDES: Record<HaircutSpec["sides"], string> = {
   "same-as-top": "the same length as the top, one uniform length all over the head",
@@ -29,7 +29,7 @@ const VIEW: Record<Angle, string> = {
  * The prompt for ONE angle. Always applied to the client's ORIGINAL photo, never to a previous result,
  * so identity cannot drift between iterations.
  */
-export function buildPrompt(spec: HaircutSpec, angle: Angle): string {
+export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile): string {
   const sidesGuard = spec.sidesGuardMm > 0 ? ` (clipper guard about ${spec.sidesGuardMm} mm)` : "";
   const strip = spec.topStyle === "mohawk-strip" && spec.stripWidthCm ? `, about ${spec.stripWidthCm} cm wide` : "";
   return [
@@ -39,6 +39,7 @@ export function buildPrompt(spec: HaircutSpec, angle: Angle): string {
     `- Back and neckline: ${spec.back.replace(/-/g, " ")}.`,
     spec.lineUp ? "- Crisp line-up at the hairline and around the ears." : "- Natural hairline, no line-up.",
     spec.notes ? `- Barber notes: ${spec.notes}` : "",
+    profile?.promptNotes ? `- The client's real hair (keep its color and texture): ${profile.promptNotes}` : "",
     "",
     "Strict rules:",
     "- Keep the face, eyes, eyebrows, nose, mouth, ears, skin, beard, moles, earrings, expression, head shape and head position exactly as in the photo.",

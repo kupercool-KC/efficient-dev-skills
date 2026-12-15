@@ -1,10 +1,10 @@
 "use client";
 import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ANGLES, type Angle, type Client, type HaircutSpec, type Session } from "@/lib/types";
+import { ANGLES, type Angle, type Client, type HaircutSpec, type HairProfile, type Session } from "@/lib/types";
 import { CATALOG, BACK_HE, SIDES_HE, TOP_HE } from "@/lib/catalog";
 import { deleteClient, getClient, newId, saveClient } from "@/lib/db";
-import { generate, parseRequest } from "@/lib/client-api";
+import { analyze, generate, parseRequest, serverStatus } from "@/lib/client-api";
 import { lockFace } from "@/lib/faceLock";
 import { buildPrompt } from "@/lib/prompt";
 import { Compare } from "@/components/Compare";
@@ -28,6 +28,13 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   const [status, setStatus] = useState<Partial<Record<Angle, Status>>>({});
   const [err, setErr] = useState("");
   const [showCard, setShowCard] = useState(false);
+  const [textApi, setTextApi] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeErr, setAnalyzeErr] = useState("");
+
+  useEffect(() => {
+    serverStatus().then((s) => setTextApi(s.textApi));
+  }, []);
 
   useEffect(() => {
     getClient(id).then((c) => {
@@ -40,6 +47,26 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
       }
     });
   }, [id]);
+
+  const runAnalysis = async () => {
+    const c = await getClient(id);
+    if (!c) return;
+    setAnalyzing(true);
+    setAnalyzeErr("");
+    const r = await analyze(c);
+    setAnalyzing(false);
+    if (r.profile) {
+      const fresh = (await getClient(id))!;
+      fresh.profile = r.profile;
+      setClient({ ...fresh });
+      await saveClient(fresh);
+    } else setAnalyzeErr(r.error === "no-key" ? "ניתוח AI לא מחובר עדיין" : r.error ?? "");
+  };
+
+  useEffect(() => {
+    if (textApi && client && !client.profile && !analyzing && !analyzeErr) runAnalysis();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textApi, client?.id]);
 
   const angles = useMemo(() => ANGLES.filter((a) => client?.photos[a.id]), [client]);
   const session = client?.sessions.find((s) => s.id === viewId) ?? null;
@@ -76,7 +103,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     // Front first: it is the one the client judges, and the fastest feedback.
     for (const a of angles) {
       setStatus((st) => ({ ...st, [a.id]: "working" }));
-      const r = await generate(c.photos[a.id]!, c.extras, useSpec, a.id);
+      const r = await generate(c.photos[a.id]!, c.extras, useSpec, a.id, c.profile);
       if (r.ok) await putResult(s.id, a.id, r.blob);
       else if (r.manual) {
         setStatus(Object.fromEntries(angles.map((x) => [x.id, "manual"])));
@@ -128,6 +155,11 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
         }}>מחיקת לקוח</button>
       </div>
 
+      {textApi && (
+        <HairAnalysis profile={client.profile} analyzing={analyzing} error={analyzeErr} onRun={runAnalysis}
+          onPick={(t) => { setAsk(t); applyText(t, spec, false); }} />
+      )}
+
       {/* 1. Choose the haircut */}
       <section className="panel stack noprint">
         <h2>1. איזו תספורת?</h2>
@@ -170,7 +202,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
           <a className="btn" href="https://gemini.google.com/app" target="_blank" rel="noreferrer">פתח את Gemini ↗</a>
           <div className="grid g2">
             {angles.map((a) => (
-              <ManualAngle key={a.id} angle={a.id} label={a.label} photo={client.photos[a.id]!} spec={session.spec}
+              <ManualAngle key={a.id} angle={a.id} label={a.label} photo={client.photos[a.id]!} spec={session.spec} profile={client.profile}
                 done={Boolean(session.results[a.id])} working={status[a.id] === "working"}
                 onResult={async (b) => { setStatus((st) => ({ ...st, [a.id]: "working" })); await putResult(session.id, a.id, b); }} />
             ))}
@@ -234,11 +266,11 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   );
 }
 
-function ManualAngle({ angle, label, photo, spec, done, working, onResult }: {
-  angle: Angle; label: string; photo: Blob; spec: HaircutSpec; done: boolean; working: boolean; onResult: (b: Blob) => void;
+function ManualAngle({ angle, label, photo, spec, profile, done, working, onResult }: {
+  angle: Angle; label: string; photo: Blob; spec: HaircutSpec; profile?: HairProfile; done: boolean; working: boolean; onResult: (b: Blob) => void;
 }) {
   const url = useObjectUrl(photo);
-  const prompt = buildPrompt(spec, angle);
+  const prompt = buildPrompt(spec, angle, profile);
   const [copied, setCopied] = useState(false);
   return (
     <div className="card" style={{ padding: 12 }}>
@@ -253,6 +285,54 @@ function ManualAngle({ angle, label, photo, spec, done, working, onResult }: {
         </label>
       </div>
     </div>
+  );
+}
+
+function HairAnalysis({ profile, analyzing, error, onRun, onPick }: {
+  profile?: HairProfile; analyzing: boolean; error: string; onRun: () => void; onPick: (t: string) => void;
+}) {
+  const label = (a: Angle) => ANGLES.find((x) => x.id === a)?.label ?? a;
+  return (
+    <section className="panel stack noprint enter">
+      <div className="row spread">
+        <h2 style={{ margin: 0 }}>ניתוח השיער</h2>
+        <button className="btn small" disabled={analyzing} onClick={onRun}>
+          {analyzing ? <><span className="spin" /> מנתח…</> : profile ? "נתח שוב" : "נתח תמונות"}
+        </button>
+      </div>
+      {error && <div className="notice">הניתוח נכשל: {error}</div>}
+      {profile && (
+        <>
+          <div className="grid g4 small">
+            {[
+              ["צבע", profile.hairColor],
+              ["מרקם", profile.texture],
+              ["צפיפות", profile.density],
+              ["אורך היום", profile.currentLength],
+              ["קו שיער", profile.hairline],
+              ["מבנה פנים", profile.faceShape],
+              ["זקן", profile.beard],
+            ].filter(([, v]) => v).map(([k, v]) => (
+              <div key={k}><span className="muted">{k}: </span>{v}</div>
+            ))}
+          </div>
+          {profile.photoIssues.length > 0 && (
+            <div className="notice small">
+              {profile.photoIssues.map((p, i) => <div key={i}>{label(p.angle)}: {p.issue}</div>)}
+            </div>
+          )}
+          {profile.recommendations.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <span className="muted small">הצעות שמתאימות ללקוח (לחיצה ממלאת את הבקשה):</span>
+              <div className="row">
+                {profile.recommendations.map((r) => <button key={r} className="btn small" onClick={() => onPick(r)}>{r}</button>)}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      <span className="muted small">הניתוח רץ על המפתח החינמי של Gemini. בשכבה החינמית גוגל רשאית להשתמש בתמונות לשיפור המוצרים שלה.</span>
+    </section>
   );
 }
 
