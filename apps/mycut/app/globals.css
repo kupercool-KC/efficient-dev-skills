@@ -217,3 +217,16 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
 .gauge .lens { grid-column: 1 / -1; display: grid; gap: 10px; }
 .gauge .lens label { display: grid; gap: 4px; }
 .gauge .lens input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+
+/* Phone: the picture is the point, so the caption shrinks to one thin strip under the face. */
+@media (max-width: 900px) {
+  .reel { justify-self: center; }
+  .reel img.shot { object-position: 50% 8%; }
+  .reel .lock { display: none; }
+  .reel .cap { inset: auto 0 0 0; padding: 22px 12px 9px; border: 0; border-radius: 0; gap: 6px; background: linear-gradient(to top, rgba(8,8,10,.88) 45%, transparent); backdrop-filter: none; }
+  .reel .cap .line { justify-content: center; }
+  .reel .cap .line .muted, .reel .cap .nums { display: none; }
+  .reel .cap b { font-size: 14px; }
+  .reel .cap .dots button { height: 4px; max-width: 34px; }
+  .reel .nav { width: 34px; height: 34px; font-size: 15px; top: 46%; }
+}
