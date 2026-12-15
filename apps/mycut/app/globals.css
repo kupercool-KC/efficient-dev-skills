@@ -129,7 +129,7 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
 .steps b { color: var(--accent); margin-inline-end: 6px; }
 .visual { min-height: 0; height: 100%; display: grid; place-items: center; }
 .reel { position: relative; height: min(100%, 640px); aspect-ratio: 4 / 5; max-width: 100%; border-radius: 28px; overflow: hidden; border: 1px solid var(--line); background: radial-gradient(120% 90% at 50% 0%, #2a2a33, #131316 70%); box-shadow: 0 40px 80px -30px rgba(0,0,0,.8); }
-.reel svg, .reel img.shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.reel img.shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; pointer-events: none; }
 .reel .layer { opacity: 0; transform: scale(.985); transform-origin: 50% 40%; transition: opacity 320ms var(--ease-in), transform 320ms var(--ease-in); }
 .reel .layer.on { opacity: 1; transform: none; transition: opacity 480ms var(--ease-out), transform 480ms var(--ease-out); }
 .reel .cap { position: absolute; inset: auto 14px 14px 14px; padding: 12px 14px; border-radius: 16px; background: rgba(12,12,14,.8); backdrop-filter: blur(8px); border: 1px solid var(--line); display: grid; gap: 8px; }
@@ -147,6 +147,32 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
   .steps { display: none; }
   .hero .cta .btn { padding: 12px 20px; font-size: 16px; }
 }
+
+
+/* Landing reel: arrows */
+.reel { cursor: pointer; touch-action: pan-y; user-select: none; }
+.reel .nav { position: absolute; top: 44%; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(12,12,14,.6); backdrop-filter: blur(6px); color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; transition: transform 120ms var(--ease-out), background-color 150ms; }
+.reel .nav:hover { background: rgba(12,12,14,.85); }
+.reel .nav:active { transform: scale(.94); }
+.reel .nav.prev { right: 12px; }
+.reel .nav.next { left: 12px; }
+.reel .cap .dots { justify-content: center; }
+.reel .cap .dots button { flex: 1; max-width: 46px; height: 5px; }
+
+/* Turning the head */
+.turn { display: flex; align-items: center; gap: 10px; }
+.turn .track { position: relative; flex: 1; height: 46px; cursor: grab; touch-action: none; margin: 0 14px; }
+.turn .track:active { cursor: grabbing; }
+.turn .rail { position: absolute; left: 0; right: 0; top: 12px; height: 4px; border-radius: 999px; background: var(--line); }
+.turn .stop { position: absolute; top: 26px; transform: translateX(-50%); font-size: 12px; color: var(--muted); white-space: nowrap; transition: color 150ms; }
+.turn .stop.on { color: var(--text); font-weight: 700; }
+.turn .stop::before { content: ""; position: absolute; left: 50%; top: -17px; width: 2px; height: 10px; margin-left: -1px; background: var(--line); }
+.turn .knob { position: absolute; top: 3px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 8px rgba(0,0,0,.5); transition: left 260ms var(--ease-out); }
+
+/* Photo slots: change angle / replace */
+.slot select.tag { border: 0; color: var(--text); appearance: auto; cursor: pointer; }
+.slot .tag.swap { right: auto; left: 8px; border: 0; color: var(--text); cursor: pointer; }
+.btn.disabled { opacity: .6; pointer-events: none; }
 
 @media (max-width: 900px) {
   .studio { grid-template-columns: minmax(0, 1fr); gap: 14px; }

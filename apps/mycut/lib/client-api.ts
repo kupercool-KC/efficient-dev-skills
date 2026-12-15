@@ -12,7 +12,7 @@ export const blobToBase64 = (b: Blob) =>
 export type GenerateResult = { ok: true; blob: Blob } | { ok: false; manual: boolean; error: string };
 
 /** Ask the server to edit ONE original photo. Returns manual=true when no image API key is configured. */
-export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle, profile?: HairProfile): Promise<GenerateResult> {
+export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle, profile?: HairProfile, style?: Blob): Promise<GenerateResult> {
   const { blobToCanvas, canvasToBlob } = await import("./faceLock");
   const canvas = await blobToCanvas(photo, 1024);
   const small = await canvasToBlob(canvas);
@@ -26,6 +26,7 @@ export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, ang
       width: canvas.width,
       height: canvas.height,
       image: await blobToBase64(small),
+      style: style ? await blobToBase64(await canvasToBlob(await blobToCanvas(style, 768))) : undefined,
       refs: await Promise.all(refs.slice(0, 2).map(async (r) => blobToBase64(await canvasToBlob(await blobToCanvas(r, 768))))),
     }),
   });
@@ -77,4 +78,18 @@ export async function specFromPhoto(photo: Blob, current: HaircutSpec): Promise<
   const res = await fetch("/api/parse", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ current, image }) });
   const json = await res.json().catch(() => ({}));
   return res.ok ? { spec: json.spec } : { error: json.error ?? `שגיאה ${res.status}` };
+}
+
+export type Sorted = Angle | "extra";
+/** Ask the server which angle each photo shows. Returns null when sorting is not available. */
+export async function sortPhotos(photos: Blob[]): Promise<Sorted[] | null> {
+  try {
+    const { blobToCanvas, canvasToBlob } = await import("./faceLock");
+    const images = await Promise.all(photos.map(async (p) => blobToBase64(await canvasToBlob(await blobToCanvas(p, 512)))));
+    const res = await fetch("/api/sort", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ images }) });
+    if (!res.ok) return null;
+    return (await res.json()).angles ?? null;
+  } catch {
+    return null;
+  }
 }

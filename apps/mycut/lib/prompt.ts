@@ -10,13 +10,13 @@ const SIDES: Record<HaircutSpec["sides"], string> = {
     "shaved completely to the skin (zero) with NO fade and NO blending: a sharp, hard horizontal step where the shaved sides meet the longer hair",
 };
 const TOP: Record<HaircutSpec["topStyle"], string> = {
-  uniform: "uniform, clipped evenly with no styling",
+  uniform: "clipped evenly with no styling, following the real hairline",
   textured: "textured and messy-matte, pushed slightly forward",
   "slick-back": "combed straight back with a slight shine",
   "side-part": "combed to the side with a clean side part",
   quiff: "styled up and back into a voluminous quiff at the front",
   "crop-fringe": "a short French crop with a straight, short fringe forward",
-  "mohawk-strip": "a single strip of longer hair running from the front hairline to the crown",
+  "mohawk-strip": "a mohawk: ONE strip of longer hair centred exactly on the midline of the head, the same width all along, running in a straight line from the front hairline over the crown down to the nape. Everything outside the strip is shaved, so in a side view bare skin covers the whole side of the head up to the strip",
 };
 const beardText = (b: BeardSpec): string => {
   const lines = b.sharpLines ? ", with crisp, sharp cheek and neck lines" : ", with natural edges";
@@ -64,7 +64,7 @@ const W_TEXTURE: Record<WomenSpec["texture"], string> = {
 };
 const W_PART: Record<WomenSpec["part"], string> = { keep: "same parting as in the photo", middle: "middle parting", side: "side parting" };
 
-function womenPrompt(w: WomenSpec, spec: HaircutSpec, angle: Angle, profile?: HairProfile): string {
+function womenPrompt(w: WomenSpec, spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false): string {
   return [
     `Edit this photo (${VIEW[angle]}) of a real person. Change ONLY the hair on the head, to this look:`,
     `- Length: ${W_LENGTH[w.length]}.`,
@@ -73,13 +73,14 @@ function womenPrompt(w: WomenSpec, spec: HaircutSpec, angle: Angle, profile?: Ha
     `- Color: ${W_COLOR[w.color]}.`,
     `- Styling: ${W_TEXTURE[w.texture]}, ${W_PART[w.part]}.`,
     spec.notes ? `- Stylist notes: ${spec.notes}` : "",
+    hasStyleRef ? MATCH : "",
     profile?.promptNotes ? `- The client's real hair today: ${profile.promptNotes}` : "",
     "",
     "Strict rules:",
     "- Keep the face, eyes, eyebrows, nose, mouth, skin, makeup, moles, earrings, expression, head shape and head position exactly as in the photo.",
     "- Keep the same camera angle, framing, crop, image size, lighting, background and clothing.",
     "- Hair may fall beside the face but must not cover the eyes, nose or mouth.",
-    "- Photorealistic, natural hair. No retouching, no beautifying.",
+    "- This is a real phone photo. Keep its grain, sharpness and lighting. The hair must look like real hair with individual strands and natural flyaways. No smooth, painted, CGI or plastic look. No retouching, no beautifying.",
   ].filter(Boolean).join("\n");
 }
 
@@ -94,10 +95,12 @@ const VIEW: Record<Angle, string> = {
  * The prompt for ONE angle. Always applied to the client's ORIGINAL photo, never to a previous result,
  * so identity cannot drift between iterations.
  */
-export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile): string {
+const MATCH = "- A second image is attached: the SAME person from another angle, already with this finished haircut. Match it exactly: same lengths, same fade height, same position and width of every line, same hair color. Use it only as a haircut reference. Keep the pose, angle and framing of the FIRST image.";
+
+export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false): string {
   const sidesGuard = spec.sidesGuardMm > 0 ? ` (clipper guard about ${spec.sidesGuardMm} mm)` : "";
   const strip = spec.topStyle === "mohawk-strip" && spec.stripWidthCm ? `, about ${spec.stripWidthCm} cm wide` : "";
-  if (spec.women) return womenPrompt(spec.women, spec, angle, profile);
+  if (spec.women) return womenPrompt(spec.women, spec, angle, profile, hasStyleRef);
   const beard = changesBeard(spec);
   return [
     `Edit this photo (${VIEW[angle]}) of a real person. Change ONLY the hair on the head${beard ? " and the facial hair" : ""}, to this look:`,
@@ -107,6 +110,7 @@ export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfi
     spec.lineUp ? "- Crisp line-up at the hairline and around the ears." : "- Natural hairline, no line-up.",
     beard ? `- Facial hair: change it to ${beardText(spec.beard!)}. Same hair color as the head hair.` : "",
     spec.notes ? `- Barber notes: ${spec.notes}` : "",
+    hasStyleRef ? MATCH : "",
     profile?.promptNotes ? `- The client's real hair (keep its color and texture): ${profile.promptNotes}` : "",
     "",
     "Strict rules:",
@@ -114,8 +118,10 @@ export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfi
       ? "- Keep the eyes, eyebrows, nose, lips, ears, skin tone, moles, earrings, expression, head shape and head position exactly as in the photo. Only the facial hair may change on the face."
       : "- Keep the face, eyes, eyebrows, nose, mouth, ears, skin, beard, moles, earrings, expression, head shape and head position exactly as in the photo.",
     "- Keep the same camera angle, framing, crop, image size, lighting, background and clothing.",
-    "- Hair can only be removed where the haircut is shorter; never cover or alter the face.",
-    "- Photorealistic, natural hair texture and color matching the original hair. No retouching, no beautifying.",
+    "- Keep the person's real hairline exactly as in the photo, including the forehead height and any receding temples. Never draw hair on skin that is bare in the photo. Hair may only get shorter or be restyled; it never grows in new places.",
+    "- This is a real phone photo. Keep its grain, sharpness and lighting. The hair must look like real hair: individual hairs, slightly uneven natural density, and scalp showing through where it is clipped very short. No smooth, painted, CGI or plastic look.",
+    beard ? "- Where facial hair is removed, show real skin with pores, the same tone and light as the cheeks, with a faint natural shadow. Not airbrushed." : "",
+    "- Natural hair color and texture matching the original hair. No retouching, no beautifying.",
   ]
     .filter(Boolean)
     .join("\n");

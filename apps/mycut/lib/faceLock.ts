@@ -77,7 +77,7 @@ export async function hasFace(blob: Blob) {
  * Returns locked=false when no face can be found (e.g. back of the head), in which case the generated
  * image is returned as is, resized to the original frame.
  */
-export async function lockFace(original: Blob, generated: Blob, opts: { beardChanged?: boolean; tight?: boolean } = {}): Promise<{ blob: Blob; locked: boolean }> {
+export async function lockFace(original: Blob, generated: Blob, opts: { beardChanged?: boolean; tight?: boolean; keepHairline?: boolean } = {}): Promise<{ blob: Blob; locked: boolean }> {
   const orig = await blobToCanvas(original);
   const W = orig.width;
   const H = orig.height;
@@ -144,6 +144,53 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   f.globalCompositeOperation = "destination-in";
   f.drawImage(mask, 0, 0);
   bctx.drawImage(face, 0, 0);
+
+  // 4. Hairline guard: where the original shows bare forehead skin and the result painted something darker
+  //    over it (an invented, lower hairline), put the original skin back.
+  if (opts.keepHairline) {
+    const x0 = Math.max(0, Math.floor(cx - faceW * 0.55));
+    const x1 = Math.min(W, Math.ceil(cx + faceW * 0.55));
+    const y0 = Math.max(0, Math.floor(o[10].y - faceH * 0.5));
+    const y1 = Math.min(H, Math.ceil(cutY + feather * 2));
+    const bw = x1 - x0;
+    const bh = y1 - y0;
+    if (bw > 8 && bh > 8) {
+      const octx = orig.getContext("2d")!;
+      const od = octx.getImageData(x0, y0, bw, bh).data;
+      const bd = bctx.getImageData(x0, y0, bw, bh).data;
+      // Forehead skin sample: a small patch between the eyebrows and the top of the face mesh.
+      const sy = Math.round((browY * 0.6 + o[10].y * 0.4));
+      const sp = octx.getImageData(Math.round(cx - faceW * 0.08), Math.max(0, sy - 3), Math.max(2, Math.round(faceW * 0.16)), 6).data;
+      let sr = 0, sg = 0, sb = 0;
+      for (let i = 0; i < sp.length; i += 4) { sr += sp[i]; sg += sp[i + 1]; sb += sp[i + 2]; }
+      const n = sp.length / 4;
+      sr /= n; sg /= n; sb /= n;
+      const sl = sr + sg + sb;
+      const guard = canvasOf(bw, bh);
+      const gctx = guard.getContext("2d")!;
+      const gd = gctx.createImageData(bw, bh);
+      for (let i = 0; i < od.length; i += 4) {
+        const l = od[i] + od[i + 1] + od[i + 2];
+        if (l < sl * 0.62) continue; // the original is not bright enough to be forehead skin
+        // Same tint as the forehead sample (compare colour ratios, so sun and shadow do not matter much).
+        const dr = od[i] / l - sr / sl, dg = od[i + 1] / l - sg / sl;
+        if (Math.abs(dr) > 0.045 || Math.abs(dg) > 0.035) continue;
+        const rl = bd[i] + bd[i + 1] + bd[i + 2];
+        if (rl < l * 0.84) gd.data[i] = gd.data[i + 1] = gd.data[i + 2] = gd.data[i + 3] = 255;
+      }
+      gctx.putImageData(gd, 0, 0);
+      const soft = canvasOf(W, H);
+      const sctx = soft.getContext("2d")!;
+      sctx.filter = `blur(${Math.max(1.5, feather * 0.6)}px)`;
+      sctx.drawImage(guard, x0, y0);
+      const skin = canvasOf(W, H);
+      const kctx = skin.getContext("2d")!;
+      kctx.drawImage(orig, 0, 0);
+      kctx.globalCompositeOperation = "destination-in";
+      kctx.drawImage(soft, 0, 0);
+      bctx.drawImage(skin, 0, 0);
+    }
+  }
 
   return { blob: await canvasToBlob(base), locked: true };
 }

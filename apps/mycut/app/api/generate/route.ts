@@ -34,26 +34,26 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const oidc = req.headers.get("x-vercel-oidc-token");
   if (!imageProvider(oidc)) return NextResponse.json({ error: "no-image-api" }, { status: 501 });
-  const { angle, spec, image, refs, profile, width, height } = (await req.json()) as {
+  const { angle, spec, image, refs, style, profile, width, height } = (await req.json()) as {
     angle: Angle;
     spec: HaircutSpec;
     profile?: HairProfile;
     image: string;
     refs?: string[];
+    style?: string;
     width?: number;
     height?: number;
   };
   if (!image || !spec || !angle) return NextResponse.json({ error: "bad request" }, { status: 400 });
+  const base = { image, refs: refs ?? [], width: width ?? 768, height: height ?? 1024, oidc };
   try {
-    const out = await editImage({
-      prompt: buildPrompt(spec, angle, profile),
-      image,
-      refs: refs ?? [],
-      width: width ?? 768,
-      height: height ?? 1024,
-      oidc,
-    });
-    return NextResponse.json(out);
+    if (style) {
+      // First try with the finished haircut from another angle as a reference; fall back to the plain edit.
+      try {
+        return NextResponse.json(await editImage({ ...base, style, prompt: buildPrompt(spec, angle, profile, true) }));
+      } catch { /* fall through */ }
+    }
+    return NextResponse.json(await editImage({ ...base, prompt: buildPrompt(spec, angle, profile) }));
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
   }

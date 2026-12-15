@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ANGLES, type Angle, type Client, type Gender } from "@/lib/types";
 import { newId, saveClient } from "@/lib/db";
 import { blobToCanvas, canvasToBlob, hasFace } from "@/lib/faceLock";
+import { sortPhotos } from "@/lib/client-api";
 import { Img } from "@/components/Img";
 
 const shrink = async (f: Blob) => canvasToBlob(await blobToCanvas(f, 1600));
@@ -21,11 +22,44 @@ export default function NewClient() {
   const [saving, setSaving] = useState(false);
   const inputs = useRef<Partial<Record<Angle, HTMLInputElement | null>>>({});
 
+  const [sorting, setSorting] = useState(false);
+  const checkFront = (b?: Blob) => {
+    if (!b) return setFaceOk({});
+    hasFace(b).then((ok) => setFaceOk({ front: ok }));
+  };
   const pick = async (angle: Angle, f?: File) => {
     if (!f) return;
     const b = await shrink(f);
     setPhotos((p) => ({ ...p, [angle]: b }));
-    if (angle === "front") hasFace(b).then((ok) => setFaceOk((s) => ({ ...s, front: ok })));
+    if (angle === "front") checkFront(b);
+  };
+  /** Several photos at once: the site decides which one is the front, each side and the back. */
+  const pickMany = async (files: File[]) => {
+    if (!files.length) return;
+    setSorting(true);
+    const blobs = await Promise.all(files.slice(0, 8).map(shrink));
+    const kinds = await sortPhotos(blobs);
+    const next = { ...photos };
+    const rest: Blob[] = [];
+    blobs.forEach((b, i) => {
+      const k = kinds?.[i];
+      if (k && k !== "extra" && !next[k]) next[k] = b;
+      else if (!kinds) {
+        const free = ANGLES.find((a) => !next[a.id]);
+        if (free) next[free.id] = b; else rest.push(b);
+      } else rest.push(b);
+    });
+    setPhotos(next);
+    setExtras((x) => [...x, ...rest].slice(0, 3));
+    checkFront(next.front);
+    setSorting(false);
+  };
+  /** Fix a photo that landed in the wrong place: move it, swapping with whatever is there. */
+  const move = (from: Angle, to: Angle) => {
+    const next = { ...photos, [to]: photos[from], [from]: photos[to] };
+    if (!next[from]) delete next[from];
+    setPhotos(next);
+    checkFront(next.front);
   };
   const required = ANGLES.filter((a) => a.required).every((a) => photos[a.id]);
   const ready = name.trim() && consent && required;
@@ -53,15 +87,23 @@ export default function NewClient() {
       <div className="panel stack">
         <div>
           <h2>צילום הראש</h2>
-          <p className="muted small" style={{ margin: 0 }}>אור טוב, רקע פשוט, כל הראש והשיער בתוך הפריים. אותו מרחק בכל התמונות. העורף לא חובה.</p>
+          <p className="muted small" style={{ margin: 0 }}>חזית ושני הצדדים. העורף לא חובה. אור טוב, כל הראש והשיער בתוך הפריים, אותו מרחק בכל התמונות.</p>
         </div>
+        <label className={`btn primary big ${sorting ? "disabled" : ""}`}>
+          {sorting ? <><span className="spin" /> מסדר את התמונות…</> : <><Icon name="camera" /> העלאת כל התמונות יחד</>}
+          <input hidden type="file" accept="image/*" multiple disabled={sorting} onChange={(e) => { pickMany(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+        </label>
+        <p className="muted small" style={{ margin: 0 }}>בוחרים את כל התמונות בבת אחת, והאתר מסדר לבד איזו חזית ואיזו צד. אפשר גם לצלם אחת אחת בלחיצה על משבצת.</p>
         <div className="grid g4">
           {ANGLES.map((a) => (
-            <div key={a.id} className="slot" onClick={() => inputs.current[a.id]?.click()}>
+            <div key={a.id} className="slot" onClick={() => !photos[a.id] && inputs.current[a.id]?.click()}>
               {photos[a.id] ? (
                 <>
                   <Img blob={photos[a.id]} />
-                  <span className="tag">{a.label}</span>
+                  <select className="tag" aria-label="איזו זווית זו" value={a.id} onChange={(e) => move(a.id, e.target.value as Angle)}>
+                    {ANGLES.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                  <button className="tag swap" onClick={() => inputs.current[a.id]?.click()}>החלף</button>
                 </>
               ) : (
                 <div style={{ padding: 10 }}>
@@ -70,12 +112,12 @@ export default function NewClient() {
                   <div className="muted small">{a.hint}</div>
                 </div>
               )}
-              <input ref={(el) => { inputs.current[a.id] = el; }} hidden type="file" accept="image/*" capture="environment"
+              <input ref={(el) => { inputs.current[a.id] = el; }} hidden type="file" accept="image/*" capture="environment" onClick={(e) => e.stopPropagation()}
                 onChange={(e) => pick(a.id, e.target.files?.[0])} />
             </div>
           ))}
         </div>
-        {faceOk.front === false && <div className="notice">לא זיהיתי פנים בתמונת החזית. כדאי לצלם שוב, מקרוב ובאור טוב יותר.</div>}
+        {faceOk.front === false && <div className="notice">בתמונת החזית לא רואים פנים. אם זו תמונת צד, שנו את הזווית בתווית שעל התמונה. אחרת כדאי לצלם שוב מקרוב ובאור טוב.</div>}
         {faceOk.front === true && <span className="badge ok">✓ הפנים בחזית נקלטו טוב</span>}
       </div>
 

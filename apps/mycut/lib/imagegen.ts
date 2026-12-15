@@ -18,16 +18,18 @@ export function imageProvider(oidc?: string | null): Provider {
   return null;
 }
 
-type Input = { prompt: string; image: string; refs: string[]; width: number; height: number; oidc?: string | null };
+type Input = { prompt: string; image: string; refs: string[]; style?: string; width: number; height: number; oidc?: string | null };
 type Output = { image: string; mime: string };
 
 const toBlob = (b64: string) => new Blob([Buffer.from(b64, "base64")], { type: "image/jpeg" });
 const fit16 = (n: number) => Math.max(256, Math.round(n / 16) * 16);
 
-async function cloudflare({ prompt, image, width, height }: Input): Promise<Output> {
+async function cloudflare({ prompt, image, style, width, height }: Input): Promise<Output> {
   const form = new FormData();
   form.append("prompt", prompt);
   form.append("input_image_0", toBlob(image), "photo.jpg");
+  // The same haircut already made on another angle, so every angle shows one consistent cut.
+  if (style) form.append("input_image_1", toBlob(style), "haircut.jpg");
   form.append("width", String(fit16(width)));
   form.append("height", String(fit16(height)));
   const res = await fetch(

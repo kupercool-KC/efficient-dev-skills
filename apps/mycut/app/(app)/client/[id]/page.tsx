@@ -12,6 +12,7 @@ import { buildPrompt } from "@/lib/prompt";
 import { BEARD_STYLES, HAIR_TWEAKS, WOMEN_GROUPS, WOMEN_TWEAKS, setBeard, setWomen, specKey, specTitle } from "@/lib/tweaks";
 import { BarberMap } from "@/components/BarberMap";
 import { Compare } from "@/components/Compare";
+import { Turn } from "@/components/Turn";
 import { Img } from "@/components/Img";
 import { SpecEditor } from "@/components/SpecEditor";
 import { VoiceButton } from "@/components/VoiceButton";
@@ -69,7 +70,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     const fresh = (await getClient(id))!;
     const s = fresh.sessions.find((x) => x.id === sessionId);
     if (!s) return;
-    const { blob, locked } = await lockFace(fresh.photos[a]!, generated, { beardChanged: changesBeard(s.spec), tight: Boolean(s.spec.women) });
+    const { blob, locked } = await lockFace(fresh.photos[a]!, generated, { beardChanged: changesBeard(s.spec), tight: Boolean(s.spec.women), keepHairline: !s.spec.women && !["crop-fringe", "textured"].includes(s.spec.topStyle) });
     s.results[a] = blob;
     s.locked[a] = locked;
     setClient({ ...fresh });
@@ -87,7 +88,9 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     mark(k, "working");
     setErr("");
     try {
-      const r = await generate(c.photos[a]!, c.extras, s.spec, a, c.profile);
+      // If another angle of this haircut is ready, hand it over so this angle shows the very same cut.
+      const style = s.results.front ?? Object.values(s.results)[0];
+      const r = await generate(c.photos[a]!, c.extras, s.spec, a, c.profile, style);
       if (r.ok) {
         await putResult(sessionId, a, r.blob);
         mark(k);
@@ -201,20 +204,12 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
         <section className="stage noprint">
           <div className="row spread">
             <h1 style={{ margin: 0 }}>{client.name}</h1>
-            <div className="tabs" role="tablist">
-              {angles.map((a) => (
-                <button key={a.id} role="tab" aria-selected={angle === a.id} className={angle === a.id ? "on" : ""} onClick={() => setAngle(a.id)}>
-                  {a.label}
-                </button>
-              ))}
-            </div>
           </div>
           <Compare before={client.photos[angle]} after={after} busy={st === "working"} />
+          <Turn angles={angles.map((a) => a.id)} value={angle} onChange={setAngle} />
           <div className="row spread" style={{ minHeight: 26 }}>
             <b className="small">{session ? specTitle(session.spec) : "התמונה המקורית. בחרו תספורת כדי לראות אותה כאן."}</b>
-            {result && (session!.locked[angle]
-              ? <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>
-              : <span className="badge warn">בזווית הזו לא רואים פנים</span>)}
+            {result && session!.locked[angle] && <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>}
           </div>
           {err && st === "error" && (
             <div className="notice">לא הצלחתי ליצור את התמונה: {err} <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
@@ -277,7 +272,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
             <div className="row" style={{ flexWrap: "nowrap" }}>
               <input className="input" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={women ? "למשל: קארה עד הסנטר עם פוני וילון" : "למשל: פייד נמוך, למעלה 4 ס״מ, זיפים"}
                 onKeyDown={(e) => e.key === "Enter" && applyText(ask)} />
-              <VoiceButton onText={(t) => { setAsk(t); applyText(t); }} />
+              <VoiceButton onLive={setAsk} onText={(t) => { setAsk(t); applyText(t); }} />
               <button className="btn" disabled={!ask.trim() || parsing} onClick={() => applyText(ask)}>{parsing ? <span className="spin" /> : "הצג"}</button>
             </div>
             {api?.textApi && (
