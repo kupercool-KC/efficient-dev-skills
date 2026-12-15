@@ -1,4 +1,4 @@
-import type { HaircutSpec } from "./types";
+import type { BeardStyle, HaircutSpec } from "./types";
 
 export type Preset = { id: string; title: string; desc: string; spec: HaircutSpec };
 
@@ -61,4 +61,13 @@ export const BACK_HE: Record<HaircutSpec["back"], string> = {
   "match-sides": "כמו הצדדים",
   "tapered-neckline": "עורף מדורג",
   "blocked-neckline": "עורף ישר",
+};
+export const BEARD_HE: Record<BeardStyle, string> = {
+  keep: "זקן כמו עכשיו",
+  clean: "בלי זקן",
+  stubble: "זיפים",
+  short: "זקן קצר",
+  full: "זקן מלא",
+  goatee: "זקן צרפתי",
+  mustache: "שפם",
 };

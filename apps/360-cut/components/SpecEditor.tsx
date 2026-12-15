@@ -1,6 +1,7 @@
 "use client";
-import { BACK_HE, SIDES_HE, TOP_HE } from "@/lib/catalog";
-import type { HaircutSpec } from "@/lib/types";
+import { BACK_HE, BEARD_HE, SIDES_HE, TOP_HE } from "@/lib/catalog";
+import { setBeard } from "@/lib/tweaks";
+import type { BeardStyle, HaircutSpec } from "@/lib/types";
 
 /** The haircut card: what the barber and client agree on. Editable field by field. */
 export function SpecEditor({ spec, onChange }: { spec: HaircutSpec; onChange: (s: HaircutSpec) => void }) {
@@ -42,6 +43,25 @@ export function SpecEditor({ spec, onChange }: { spec: HaircutSpec; onChange: (s
           {Object.entries(BACK_HE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </label>
+      <label className="field">
+        זקן
+        <select className="select" value={spec.beard?.style ?? "keep"} onChange={(e) => onChange(setBeard(spec, e.target.value as BeardStyle))}>
+          {Object.entries(BEARD_HE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </label>
+      {spec.beard && ["stubble", "short", "full"].includes(spec.beard.style) && (
+        <label className="field">
+          אורך הזקן (מ״מ)
+          <input className="input" type="number" min={1} step={1} value={spec.beard.guardMm}
+            onChange={(e) => set("beard", { ...spec.beard!, guardMm: Number(e.target.value) })} />
+        </label>
+      )}
+      {spec.beard && !["keep", "clean"].includes(spec.beard.style) && (
+        <label className="field row" style={{ gridColumn: "1 / -1", display: "flex" }}>
+          <input type="checkbox" checked={spec.beard.sharpLines} onChange={(e) => set("beard", { ...spec.beard!, sharpLines: e.target.checked })} />
+          קווים חדים בזקן (לחיים וצוואר)
+        </label>
+      )}
       <label className="field row" style={{ gridColumn: "1 / -1", display: "flex" }}>
         <input type="checkbox" checked={spec.lineUp} onChange={(e) => set("lineUp", e.target.checked)} />
         קווים חדים (line-up) בקו השיער ומסביב לאוזניים

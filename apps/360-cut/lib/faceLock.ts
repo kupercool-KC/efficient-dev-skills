@@ -14,6 +14,7 @@ const BROWS = [70, 63, 105, 66, 107, 336, 296, 334, 293, 300];
 const L_EYE = 33;
 const R_EYE = 263;
 const CHIN = 152;
+const NOSE_BASE = 2; // just under the nose
 
 let landmarker: Promise<FL> | null = null;
 function getLandmarker() {
@@ -70,10 +71,12 @@ export async function hasFace(blob: Blob) {
 
 /**
  * Align the generated image to the original (by the eyes), then paste the original face region over it.
+ * When the beard was changed on purpose, only the upper face (eyes, nose, upper cheeks) is pasted back,
+ * so the new beard is not overwritten by the old one.
  * Returns locked=false when no face can be found (e.g. back of the head), in which case the generated
  * image is returned as is, resized to the original frame.
  */
-export async function lockFace(original: Blob, generated: Blob): Promise<{ blob: Blob; locked: boolean }> {
+export async function lockFace(original: Blob, generated: Blob, opts: { beardChanged?: boolean } = {}): Promise<{ blob: Blob; locked: boolean }> {
   const orig = await blobToCanvas(original);
   const W = orig.width;
   const H = orig.height;
@@ -114,6 +117,7 @@ export async function lockFace(original: Blob, generated: Blob): Promise<{ blob:
   const browY = Math.min(...BROWS.map((i) => o[i].y));
   const faceH = o[CHIN].y - browY;
   const cutY = browY - faceH * 0.12;
+  const lowY = opts.beardChanged ? o[NOSE_BASE].y - faceH * 0.02 : Infinity;
   const cx = OVAL.reduce((s, i) => s + o[i].x, 0) / OVAL.length;
   const cy = OVAL.reduce((s, i) => s + o[i].y, 0) / OVAL.length;
   const faceW = Math.max(...OVAL.map((i) => o[i].x)) - Math.min(...OVAL.map((i) => o[i].x));
@@ -124,7 +128,7 @@ export async function lockFace(original: Blob, generated: Blob): Promise<{ blob:
   m.filter = `blur(${feather}px)`;
   m.beginPath();
   OVAL.forEach((i, k) => {
-    const p = { x: cx + (o[i].x - cx) * 1.02, y: Math.max(cutY, cy + (o[i].y - cy) * 1.04) };
+    const p = { x: cx + (o[i].x - cx) * 1.02, y: Math.min(lowY, Math.max(cutY, cy + (o[i].y - cy) * 1.04)) };
     if (k === 0) m.moveTo(p.x, p.y);
     else m.lineTo(p.x, p.y);
   });

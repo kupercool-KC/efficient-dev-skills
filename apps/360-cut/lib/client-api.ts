@@ -14,7 +14,8 @@ export type GenerateResult = { ok: true; blob: Blob } | { ok: false; manual: boo
 /** Ask the server to edit ONE original photo. Returns manual=true when no image API key is configured. */
 export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle, profile?: HairProfile): Promise<GenerateResult> {
   const { blobToCanvas, canvasToBlob } = await import("./faceLock");
-  const small = await canvasToBlob(await blobToCanvas(photo, 1280));
+  const canvas = await blobToCanvas(photo, 1024);
+  const small = await canvasToBlob(canvas);
   const res = await fetch("/api/generate", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -22,6 +23,8 @@ export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, ang
       angle,
       spec,
       profile,
+      width: canvas.width,
+      height: canvas.height,
       image: await blobToBase64(small),
       refs: await Promise.all(refs.slice(0, 2).map(async (r) => blobToBase64(await canvasToBlob(await blobToCanvas(r, 768))))),
     }),
@@ -42,7 +45,7 @@ export async function parseRequest(text: string, current: HaircutSpec): Promise<
   return res.json();
 }
 
-export async function serverStatus(): Promise<{ imageApi: boolean; textApi: boolean }> {
+export async function serverStatus(): Promise<{ imageApi: boolean; textApi: boolean; provider?: string | null }> {
   try {
     return await (await fetch("/api/generate")).json();
   } catch {

@@ -18,7 +18,13 @@ export type HaircutSpec = {
   back: "match-sides" | "tapered-neckline" | "blocked-neckline";
   lineUp: boolean;
   notes: string; // free text, English or Hebrew
+  beard?: BeardSpec; // missing = keep the beard as it is
 };
+
+export type BeardStyle = "keep" | "clean" | "stubble" | "short" | "full" | "goatee" | "mustache";
+export type BeardSpec = { style: BeardStyle; guardMm: number; sharpLines: boolean };
+export const KEEP_BEARD: BeardSpec = { style: "keep", guardMm: 0, sharpLines: false };
+export const changesBeard = (s: HaircutSpec) => Boolean(s.beard && s.beard.style !== "keep");
 
 export type Session = {
   id: string;

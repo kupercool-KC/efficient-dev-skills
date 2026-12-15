@@ -14,6 +14,7 @@ topStyle: one of "uniform","textured","slick-back","side-part","quiff","crop-fri
 stripWidthCm (number, only for mohawk-strip, else omit),
 back: one of "match-sides","tapered-neckline","blocked-neckline",
 lineUp (boolean),
+beard: object {style: one of "keep","clean","stubble","short","full","goatee","mustache", guardMm (number), sharpLines (boolean)}; use style "keep" unless the client asks about the beard,
 notes (string, English, anything the fields cannot express).`;
 
 export async function POST(req: Request) {
@@ -57,6 +58,12 @@ function basicParse(text: string, cur: HaircutSpec): HaircutSpec {
   if (has("טייפר")) s.sides = "taper";
   if (has("בלי דירוג", "מדרגה", "על 0", "אפס")) Object.assign(s, { sides: "skin-zero-hard", sidesGuardMm: 0 });
   if (has("בלורית", "קוויף")) s.topStyle = s.topStyle === "mohawk-strip" ? "mohawk-strip" : "quiff";
+  if (has("בלי זקן", "לגלח", "גילוח")) s.beard = { style: "clean", guardMm: 0, sharpLines: false };
+  else if (has("זיפים")) s.beard = { style: "stubble", guardMm: 2, sharpLines: true };
+  else if (has("זקן מלא", "זקן ארוך")) s.beard = { style: "full", guardMm: 20, sharpLines: true };
+  else if (has("זקן קצר")) s.beard = { style: "short", guardMm: 6, sharpLines: true };
+  else if (has("צרפתי")) s.beard = { style: "goatee", guardMm: 6, sharpLines: true };
+  else if (has("שפם")) s.beard = { style: "mustache", guardMm: 0, sharpLines: true };
   if (has("שביל")) s.topStyle = "side-part";
   if (has("אחורה", "סליק")) s.topStyle = "slick-back";
   if (has("פוני", "קרופ")) s.topStyle = "crop-fringe";

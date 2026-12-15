@@ -1,4 +1,4 @@
-import type { Angle, HaircutSpec, HairProfile } from "./types";
+import { changesBeard, type Angle, type BeardSpec, type HaircutSpec, type HairProfile } from "./types";
 
 const SIDES: Record<HaircutSpec["sides"], string> = {
   "same-as-top": "the same length as the top, one uniform length all over the head",
@@ -18,6 +18,19 @@ const TOP: Record<HaircutSpec["topStyle"], string> = {
   "crop-fringe": "a short French crop with a straight, short fringe forward",
   "mohawk-strip": "a single strip of longer hair running from the front hairline to the crown",
 };
+const beardText = (b: BeardSpec): string => {
+  const lines = b.sharpLines ? ", with crisp, sharp cheek and neck lines" : ", with natural edges";
+  switch (b.style) {
+    case "clean": return "completely clean-shaven: smooth skin, no beard, no mustache, no stubble";
+    case "stubble": return `short, even stubble about ${b.guardMm || 2} mm long${lines}`;
+    case "short": return `a short, neat beard trimmed evenly to about ${b.guardMm || 6} mm${lines}`;
+    case "full": return `a full, dense beard about ${b.guardMm || 20} mm long${lines}`;
+    case "goatee": return "a goatee: hair only on the chin and around the mouth, cheeks clean-shaven";
+    case "mustache": return "a mustache only: cheeks, chin and neck clean-shaven";
+    default: return "";
+  }
+};
+
 const VIEW: Record<Angle, string> = {
   front: "front view",
   left: "left profile view",
@@ -32,17 +45,21 @@ const VIEW: Record<Angle, string> = {
 export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile): string {
   const sidesGuard = spec.sidesGuardMm > 0 ? ` (clipper guard about ${spec.sidesGuardMm} mm)` : "";
   const strip = spec.topStyle === "mohawk-strip" && spec.stripWidthCm ? `, about ${spec.stripWidthCm} cm wide` : "";
+  const beard = changesBeard(spec);
   return [
-    `Edit this photo (${VIEW[angle]}) of a real person. Change ONLY the hair on the head to this haircut:`,
+    `Edit this photo (${VIEW[angle]}) of a real person. Change ONLY the hair on the head${beard ? " and the facial hair" : ""}, to this look:`,
     `- Sides: ${SIDES[spec.sides]}${sidesGuard}.`,
     `- Top: about ${spec.topLengthCm} cm long, ${TOP[spec.topStyle]}${strip}.`,
     `- Back and neckline: ${spec.back.replace(/-/g, " ")}.`,
     spec.lineUp ? "- Crisp line-up at the hairline and around the ears." : "- Natural hairline, no line-up.",
+    beard ? `- Facial hair: change it to ${beardText(spec.beard!)}. Same hair color as the head hair.` : "",
     spec.notes ? `- Barber notes: ${spec.notes}` : "",
     profile?.promptNotes ? `- The client's real hair (keep its color and texture): ${profile.promptNotes}` : "",
     "",
     "Strict rules:",
-    "- Keep the face, eyes, eyebrows, nose, mouth, ears, skin, beard, moles, earrings, expression, head shape and head position exactly as in the photo.",
+    beard
+      ? "- Keep the eyes, eyebrows, nose, lips, ears, skin tone, moles, earrings, expression, head shape and head position exactly as in the photo. Only the facial hair may change on the face."
+      : "- Keep the face, eyes, eyebrows, nose, mouth, ears, skin, beard, moles, earrings, expression, head shape and head position exactly as in the photo.",
     "- Keep the same camera angle, framing, crop, image size, lighting, background and clothing.",
     "- Hair can only be removed where the haircut is shorter; never cover or alter the face.",
     "- Photorealistic, natural hair texture and color matching the original hair. No retouching, no beautifying.",

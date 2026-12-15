@@ -1,0 +1,376 @@
+"use client";
+import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ANGLES, changesBeard, type Angle, type Client, type HaircutSpec, type HairProfile, type Session } from "@/lib/types";
+import { BEARD_HE, CATALOG } from "@/lib/catalog";
+import { barberPlan } from "@/lib/barber";
+import { deleteClient, getClient, newId, saveClient } from "@/lib/db";
+import { analyze, generate, parseRequest, serverStatus } from "@/lib/client-api";
+import { lockFace } from "@/lib/faceLock";
+import { buildPrompt } from "@/lib/prompt";
+import { BEARD_STYLES, HAIR_TWEAKS, setBeard, specKey, specTitle } from "@/lib/tweaks";
+import { BarberMap } from "@/components/BarberMap";
+import { Compare } from "@/components/Compare";
+import { Img } from "@/components/Img";
+import { SpecEditor } from "@/components/SpecEditor";
+import { VoiceButton } from "@/components/VoiceButton";
+import { useObjectUrl } from "@/components/useObjectUrl";
+
+type Status = "working" | "manual" | "error";
+const key = (sessionId: string, angle: Angle) => `${sessionId}:${angle}`;
+
+export default function Studio({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const router = useRouter();
+  const [client, setClient] = useState<Client | null>();
+  const [spec, setSpec] = useState<HaircutSpec>(CATALOG[0].spec);
+  const [viewId, setViewId] = useState<string | null>(null);
+  const [angle, setAngle] = useState<Angle>("front");
+  const [status, setStatus] = useState<Record<string, Status>>({});
+  const [err, setErr] = useState("");
+  const [ask, setAsk] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const [api, setApi] = useState<{ imageApi: boolean; textApi: boolean } | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeErr, setAnalyzeErr] = useState("");
+  const [approving, setApproving] = useState(false);
+  const inflight = useRef(new Set<string>());
+  const stale = useRef<Partial<Record<Angle, Blob>>>({}); // last picture shown per angle, kept on screen while the next one is made
+
+  useEffect(() => {
+    serverStatus().then(setApi);
+    getClient(id).then((c) => {
+      setClient(c ?? null);
+      const last = c?.sessions.filter((s) => Object.keys(s.results).length).at(-1);
+      if (last) {
+        setSpec(last.spec);
+        setViewId(last.id);
+      }
+    });
+  }, [id]);
+
+  const persist = async (c: Client) => {
+    setClient({ ...c });
+    await saveClient(c);
+  };
+  const imageApi = api?.imageApi;
+  const mark = useCallback((k: string, v?: Status) =>
+    setStatus((st) => {
+      const next = { ...st };
+      if (v) next[k] = v;
+      else delete next[k];
+      return next;
+    }), []);
+
+  /** Lock the original face into a generated picture and store it. */
+  const putResult = useCallback(async (sessionId: string, a: Angle, generated: Blob) => {
+    const fresh = (await getClient(id))!;
+    const s = fresh.sessions.find((x) => x.id === sessionId);
+    if (!s) return;
+    const { blob, locked } = await lockFace(fresh.photos[a]!, generated, { beardChanged: changesBeard(s.spec) });
+    s.results[a] = blob;
+    s.locked[a] = locked;
+    setClient({ ...fresh });
+    await saveClient(fresh);
+  }, [id]);
+
+  /** Make sure one angle of one session has a picture. Always generated from the ORIGINAL photo. */
+  const ensure = useCallback(async (sessionId: string, a: Angle) => {
+    const k = key(sessionId, a);
+    const c = await getClient(id);
+    const s = c?.sessions.find((x) => x.id === sessionId);
+    if (!c || !s || s.results[a] || !c.photos[a] || inflight.current.has(k)) return;
+    if (imageApi === false) return mark(k, "manual"); // no image provider: the barber makes the picture by hand
+    inflight.current.add(k);
+    mark(k, "working");
+    setErr("");
+    try {
+      const r = await generate(c.photos[a]!, c.extras, s.spec, a, c.profile);
+      if (r.ok) {
+        await putResult(sessionId, a, r.blob);
+        mark(k);
+      } else if (r.manual) mark(k, "manual");
+      else {
+        setErr(r.error);
+        mark(k, "error");
+      }
+    } catch (e) {
+      setErr((e as Error).message);
+      mark(k, "error");
+    } finally {
+      inflight.current.delete(k);
+    }
+  }, [id, putResult, imageApi, mark]);
+
+  // Whenever the shown haircut or the angle changes, fetch that picture if it is missing.
+  useEffect(() => {
+    if (viewId && api) ensure(viewId, angle);
+  }, [viewId, angle, ensure, api]);
+
+  /** Show a haircut card: reuse an identical earlier result, or start a new one. One tap is enough. */
+  const show = async (next: HaircutSpec) => {
+    setSpec(next);
+    const c = (await getClient(id))!;
+    const same = c.sessions.find((s) => specKey(s.spec) === specKey(next));
+    if (same) return setViewId(same.id);
+    c.sessions = c.sessions.filter((s) => Object.keys(s.results).length); // drop attempts that never got a picture
+    const s: Session = { id: newId(), createdAt: Date.now(), spec: next, results: {}, locked: {}, approved: false };
+    c.sessions.push(s);
+    await persist(c);
+    setViewId(s.id);
+  };
+
+  const applyText = async (text: string) => {
+    if (!text.trim()) return;
+    setParsing(true);
+    try {
+      const { spec: next } = await parseRequest(text, spec);
+      await show(next);
+      setAsk("");
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const runAnalysis = useCallback(async () => {
+    const c = await getClient(id);
+    if (!c) return;
+    setAnalyzing(true);
+    setAnalyzeErr("");
+    const r = await analyze(c);
+    setAnalyzing(false);
+    if (r.profile) {
+      const fresh = (await getClient(id))!;
+      fresh.profile = r.profile;
+      setClient({ ...fresh });
+      await saveClient(fresh);
+    } else setAnalyzeErr(r.error ?? "");
+  }, [id]);
+
+  const hasClient = Boolean(client);
+  const hasProfile = Boolean(client?.profile);
+  useEffect(() => {
+    if (api?.textApi && hasClient && !hasProfile) runAnalysis();
+  }, [api?.textApi, hasClient, hasProfile, runAnalysis]);
+
+  const angles = useMemo(() => ANGLES.filter((a) => client?.photos[a.id]), [client]);
+
+  if (client === undefined) return <p className="muted">טוען…</p>;
+  if (client === null) return <p>הלקוח לא נמצא. <a href="/studio" className="btn">חזרה</a></p>;
+
+  const session = client.sessions.find((s) => s.id === viewId) ?? null;
+  const st = session ? status[key(session.id, angle)] : undefined;
+  const result = session?.results[angle];
+  if (result) stale.current[angle] = result;
+  const after = result ?? (st === "working" ? stale.current[angle] : undefined);
+  const done = client.sessions.filter((s) => Object.keys(s.results).length);
+  const plan = barberPlan(session?.spec ?? spec);
+  const beard = (session?.spec ?? spec).beard?.style ?? "keep";
+
+  const approve = async () => {
+    if (!session) return;
+    setApproving(true);
+    if (api?.imageApi) for (const a of angles) await ensure(session.id, a.id);
+    const c = (await getClient(id))!;
+    c.sessions.forEach((s) => (s.approved = s.id === session.id));
+    await persist(c);
+    setApproving(false);
+    document.getElementById("barber-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  return (
+    <div className="stack enter">
+      <div className="studio">
+        {/* The picture */}
+        <section className="stage noprint">
+          <div className="row spread">
+            <h1 style={{ margin: 0 }}>{client.name}</h1>
+            <div className="tabs" role="tablist">
+              {angles.map((a) => (
+                <button key={a.id} role="tab" aria-selected={angle === a.id} className={angle === a.id ? "on" : ""} onClick={() => setAngle(a.id)}>
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Compare before={client.photos[angle]} after={after} busy={st === "working"} />
+          <div className="row spread" style={{ minHeight: 26 }}>
+            <b className="small">{session ? specTitle(session.spec) : "התמונה המקורית. בחרו תספורת כדי לראות אותה כאן."}</b>
+            {result && (session!.locked[angle]
+              ? <span className="badge ok">🔒 הפנים המקוריות</span>
+              : <span className="badge warn">בזווית הזו אין פנים לנעול</span>)}
+          </div>
+          {err && st === "error" && (
+            <div className="notice">לא הצלחתי ליצור את התמונה: {err} <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
+          )}
+          {st === "manual" && session && (
+            <ManualAngle angle={angle} photo={client.photos[angle]!} spec={session.spec} profile={client.profile}
+              onResult={async (b) => { mark(key(session.id, angle), "working"); await putResult(session.id, angle, b); mark(key(session.id, angle)); }} />
+          )}
+          {session && (
+            <div className="stack" style={{ gap: 6 }}>
+              <span className="muted small">שינוי בלחיצה. כל שינוי נוצר מחדש מהתמונה המקורית, אז הפנים לא זזות.</span>
+              <div className="chips">
+                {HAIR_TWEAKS.filter((t) => !t.show || t.show(session.spec)).map((t) => (
+                  <button key={t.id} className="chip" onClick={() => show(t.apply(session.spec))}>{t.label}</button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* The choices */}
+        <aside className="controls noprint">
+          {api?.textApi && (
+            <HairAnalysis profile={client.profile} analyzing={analyzing} error={analyzeErr} onRun={runAnalysis} onPick={applyText} />
+          )}
+          <div className="panel stack">
+            <h2>תספורת</h2>
+            <div className="presets">
+              {CATALOG.map((p) => {
+                const on = session && specKey({ ...p.spec, beard: session.spec.beard }) === specKey(session.spec);
+                return (
+                  <button key={p.id} className={`preset ${on ? "on" : ""}`} onClick={() => show({ ...p.spec, beard: (session?.spec ?? spec).beard })}>
+                    <b>{p.title}</b>
+                    <span className="muted small">{p.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <h2 style={{ marginTop: 4 }}>זקן</h2>
+            <div className="chips">
+              {BEARD_STYLES.map((b) => (
+                <button key={b} className={`chip ${beard === b ? "on" : ""}`} onClick={() => show(setBeard(session?.spec ?? spec, b))}>{BEARD_HE[b]}</button>
+              ))}
+            </div>
+            <h2 style={{ marginTop: 4 }}>או במילים</h2>
+            <div className="row" style={{ flexWrap: "nowrap" }}>
+              <input className="input" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder="למשל: פייד נמוך, למעלה 4 ס״מ, זיפים"
+                onKeyDown={(e) => e.key === "Enter" && applyText(ask)} />
+              <VoiceButton onText={(t) => { setAsk(t); applyText(t); }} />
+              <button className="btn" disabled={!ask.trim() || parsing} onClick={() => applyText(ask)}>{parsing ? <span className="spin" /> : "הצג"}</button>
+            </div>
+            <details>
+              <summary className="muted small" style={{ cursor: "pointer" }}>כיוון עדין של כל פרט</summary>
+              <div className="stack" style={{ marginTop: 12 }}>
+                <SpecEditor spec={spec} onChange={setSpec} />
+                <button className="btn" onClick={() => show(spec)}>הצג את התספורת הזו</button>
+              </div>
+            </details>
+          </div>
+
+          <button className="btn primary big" disabled={!session || !Object.keys(session.results).length || approving} onClick={approve}>
+            {approving ? <><span className="spin" /> מכין את כל הזוויות…</> : "✓ זה מה שאני רוצה"}
+          </button>
+          <div className="row spread">
+            {done.length > 1 ? (
+              <select className="select" style={{ width: "auto", maxWidth: "70%" }} value={viewId ?? ""} onChange={(e) => { const s = done.find((x) => x.id === e.target.value); if (s) { setSpec(s.spec); setViewId(s.id); } }}>
+                {done.map((s, i) => <option key={s.id} value={s.id}>{s.approved ? "✓ " : ""}ניסיון {i + 1}: {specTitle(s.spec)}</option>)}
+              </select>
+            ) : <span />}
+            <button className="btn ghost small" onClick={async () => {
+              if (!confirm("למחוק את הלקוח ואת כל התמונות שלו מהמכשיר?")) return;
+              await deleteClient(id);
+              router.push("/studio");
+            }}>מחיקת לקוח</button>
+          </div>
+          {api && !api.imageApi && <p className="muted small" style={{ margin: 0 }}>מצב חינמי ידני: התמונה נוצרת באתר Gemini, והאתר נועל את הפנים המקוריות.</p>}
+        </aside>
+      </div>
+
+      {/* What the barber does */}
+      <section className={`panel stack ${session?.approved ? "approved" : ""}`} id="barber-card">
+        <div className="row spread">
+          <div>
+            <h2 style={{ margin: 0 }}>כרטיס לספר{session?.approved ? " · מאושר ✓" : ""}</h2>
+            <span className="muted small">{client.name} · {specTitle(session?.spec ?? spec)}</span>
+          </div>
+          {session?.approved && <ShareButtons client={client} session={session} />}
+        </div>
+        {session?.approved && (
+          <div className="grid g4">
+            {angles.map((a) => session.results[a.id] && (
+              <div key={a.id}><Img blob={session.results[a.id]} className="thumb" /><div className="small muted">{a.label}</div></div>
+            ))}
+          </div>
+        )}
+        <BarberMap plan={plan} />
+      </section>
+    </div>
+  );
+}
+
+function ManualAngle({ angle, photo, spec, profile, onResult }: {
+  angle: Angle; photo: Blob; spec: HaircutSpec; profile?: HairProfile; onResult: (b: Blob) => void;
+}) {
+  const url = useObjectUrl(photo);
+  const prompt = buildPrompt(spec, angle, profile);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setCopied(false), [prompt]);
+  return (
+    <div className="panel stack enter" style={{ gap: 10 }}>
+      <b>יוצרים את התמונה ב-Gemini (חינם)</b>
+      <ol className="muted small" style={{ margin: 0, paddingInlineStart: 18 }}>
+        <li>לחצו &quot;העתק הוראה&quot; ואז &quot;הורד תמונה&quot;.</li>
+        <li>פתחו את Gemini, הדביקו את ההוראה וצרפו את התמונה.</li>
+        <li>הורידו את התמונה ש-Gemini יצר ולחצו כאן &quot;העלה תוצאה&quot;.</li>
+      </ol>
+      <div className="row">
+        <button className="btn" onClick={async () => { await navigator.clipboard.writeText(prompt); setCopied(true); }}>{copied ? "✓ הועתק" : "העתק הוראה"}</button>
+        {url && <a className="btn" href={url} download={`${angle}.jpg`}>הורד תמונה</a>}
+        <a className="btn" href="https://gemini.google.com/app" target="_blank" rel="noreferrer">פתח את Gemini ↗</a>
+        <label className="btn primary">
+          העלה תוצאה
+          <input hidden type="file" accept="image/*" onChange={(e) => e.target.files?.[0] && onResult(e.target.files[0])} />
+        </label>
+      </div>
+    </div>
+  );
+}
+
+function HairAnalysis({ profile, analyzing, error, onRun, onPick }: {
+  profile?: HairProfile; analyzing: boolean; error: string; onRun: () => void; onPick: (t: string) => void;
+}) {
+  const label = (a: Angle) => ANGLES.find((x) => x.id === a)?.label ?? a;
+  const facts = profile ? [profile.hairColor, profile.texture, profile.density, profile.hairline && `קו שיער ${profile.hairline}`, profile.beard].filter(Boolean) : [];
+  return (
+    <div className="panel stack" style={{ gap: 10 }}>
+      <div className="row spread">
+        <h2 style={{ margin: 0 }}>מה רואים בתמונות</h2>
+        <button className="btn small ghost" disabled={analyzing} onClick={onRun}>
+          {analyzing ? <><span className="spin" /> מנתח…</> : profile ? "נתח שוב" : "נתח"}
+        </button>
+      </div>
+      {error && <div className="notice small">הניתוח נכשל: {error}</div>}
+      {profile && (
+        <>
+          <p className="small" style={{ margin: 0 }}>{facts.join(" · ")}</p>
+          {profile.photoIssues.map((p, i) => <div key={i} className="notice small">{label(p.angle)}: {p.issue}</div>)}
+          {profile.recommendations.length > 0 && (
+            <div className="stack" style={{ gap: 6 }}>
+              <span className="muted small">מתאים ללקוח הזה:</span>
+              <div className="chips">
+                {profile.recommendations.map((r) => <button key={r} className="chip" onClick={() => onPick(r)}>{r}</button>)}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ShareButtons({ client, session }: { client: Client; session: Session }) {
+  const share = async () => {
+    const files = (Object.entries(session.results) as [Angle, Blob][]).map(([a, b]) => new File([b], `${client.name}-${a}.jpg`, { type: "image/jpeg" }));
+    const text = `${client.name}: ${specTitle(session.spec)}`;
+    if (navigator.canShare?.({ files })) await navigator.share({ files, text });
+    else window.print();
+  };
+  return (
+    <div className="row noprint">
+      <button className="btn small" onClick={share}>שליחה ללקוח</button>
+      <button className="btn small" onClick={() => window.print()}>הדפסה</button>
+    </div>
+  );
+}
