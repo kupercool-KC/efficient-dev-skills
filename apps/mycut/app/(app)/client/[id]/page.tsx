@@ -185,6 +185,9 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   const cur = session?.spec ?? spec;
   const catalog = women ? WOMEN_CATALOG : CATALOG;
   const tweaks = women ? WOMEN_TWEAKS : HAIR_TWEAKS;
+  // Library search: every word typed must appear in the style's name or description.
+  const words = ask.trim().split(/[\s,]+/).filter((w) => w.length > 1);
+  const found = words.length ? catalog.filter((p) => words.every((w) => `${p.title} ${p.desc}`.includes(w))) : [];
 
   const approve = async () => {
     if (!session) return;
@@ -236,12 +239,24 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
             <HairAnalysis profile={client.profile} analyzing={analyzing} error={analyzeErr} onRun={runAnalysis} onPick={applyText} />
           )}
           <div className="panel stack">
-            <h2>תספורת</h2>
+            <h2>ספריית תסרוקות</h2>
+            <div className="row" style={{ flexWrap: "nowrap" }}>
+              <input className="input" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={women ? "חיפוש או תיאור: קארה עם פוני וילון" : "חיפוש או תיאור: פייד נמוך, למעלה 4 ס״מ"}
+                onKeyDown={(e) => e.key === "Enter" && applyText(ask)} />
+              <VoiceButton onLive={setAsk} onText={(t) => { setAsk(t); applyText(t); }} />
+              <button className="btn" disabled={!ask.trim() || parsing} onClick={() => applyText(ask)}>{parsing ? <span className="spin" /> : "הצג"}</button>
+            </div>
+            {ask.trim() && (
+              <p className="muted small" style={{ margin: 0 }}>
+                {found.length ? "תסרוקות מוכנות שמתאימות לחיפוש. לתספורת בדיוק לפי המילים שלך לחצו הצג." : "אין תסרוקת מוכנה כזו. לחצו הצג כדי ליצור אותה לפי התיאור."}
+              </p>
+            )}
             <div className="presets">
-              {catalog.map((p) => {
+              {(found.length ? found : catalog).map((p) => {
                 const on = session && specKey({ ...p.spec, beard: session.spec.beard }) === specKey(session.spec);
                 return (
-                  <button key={p.id} className={`preset ${on ? "on" : ""}`} onClick={() => show({ ...p.spec, beard: (session?.spec ?? spec).beard })}>
+                  <button key={p.id} className={`preset ${on ? "on" : ""}`} onClick={() => { setAsk(""); show({ ...p.spec, beard: (session?.spec ?? spec).beard }); }}>
+                    <img src={`/styles/${p.id}.jpg`} alt="" loading="lazy" />
                     <b>{p.title}</b>
                     <span className="muted small">{p.desc}</span>
                   </button>
@@ -251,9 +266,12 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
             {!women && (
               <>
                 <h2 style={{ marginTop: 4 }}>זקן</h2>
-                <div className="chips">
+                <div className="presets beards">
                   {BEARD_STYLES.map((b) => (
-                    <button key={b} className={`chip ${beard === b ? "on" : ""}`} onClick={() => show(setBeard(cur, b))}>{BEARD_HE[b]}</button>
+                    <button key={b} className={`preset ${beard === b ? "on" : ""}`} onClick={() => show(setBeard(cur, b))}>
+                      {b === "keep" ? <span className="asis">כמו עכשיו</span> : <img src={`/styles/beard-${b}.jpg`} alt="" loading="lazy" />}
+                      <b>{BEARD_HE[b]}</b>
+                    </button>
                   ))}
                 </div>
               </>
@@ -268,13 +286,6 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
                 </div>
               </div>
             ))}
-            <h2 style={{ marginTop: 4 }}>או במילים</h2>
-            <div className="row" style={{ flexWrap: "nowrap" }}>
-              <input className="input" value={ask} onChange={(e) => setAsk(e.target.value)} placeholder={women ? "למשל: קארה עד הסנטר עם פוני וילון" : "למשל: פייד נמוך, למעלה 4 ס״מ, זיפים"}
-                onKeyDown={(e) => e.key === "Enter" && applyText(ask)} />
-              <VoiceButton onLive={setAsk} onText={(t) => { setAsk(t); applyText(t); }} />
-              <button className="btn" disabled={!ask.trim() || parsing} onClick={() => applyText(ask)}>{parsing ? <span className="spin" /> : "הצג"}</button>
-            </div>
             {api?.textApi && (
               <label className="btn small" style={{ justifySelf: "start" }}>
                 <Icon name="camera" /> יש לי תמונת השראה
