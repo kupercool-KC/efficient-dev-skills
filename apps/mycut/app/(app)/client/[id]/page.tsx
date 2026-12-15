@@ -15,6 +15,7 @@ import { Compare } from "@/components/Compare";
 import { Turn } from "@/components/Turn";
 import { Img } from "@/components/Img";
 import { SpecEditor } from "@/components/SpecEditor";
+import { SidesGauge } from "@/components/SidesGauge";
 import { VoiceButton } from "@/components/VoiceButton";
 import { useObjectUrl } from "@/components/useObjectUrl";
 
@@ -220,6 +221,9 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
           {st === "manual" && session && (
             <ManualAngle angle={angle} photo={client.photos[angle]!} spec={session.spec} profile={client.profile}
               onResult={async (b) => { mark(key(session.id, angle), "working"); await putResult(session.id, angle, b); mark(key(session.id, angle)); }} />
+          )}
+          {session && !session.spec.women && session.spec.sides !== "same-as-top" && (
+            <SidesGauge spec={session.spec} onChange={show} />
           )}
           {session && (
             <div className="stack" style={{ gap: 6 }}>

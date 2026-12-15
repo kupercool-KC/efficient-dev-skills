@@ -15,6 +15,7 @@ const L_EYE = 33;
 const R_EYE = 263;
 const CHIN = 152;
 const NOSE_BASE = 2; // just under the nose
+const ALIGN = [33, 133, 362, 263, 1, 2, 61, 291, 152, 234, 454, 168, 6, 197, 58, 288];
 
 let landmarker: Promise<FL> | null = null;
 function getLandmarker() {
@@ -94,12 +95,22 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   const base = canvasOf(W, H);
   const bctx = base.getContext("2d")!;
   if (g) {
-    // Similarity transform mapping generated eye line onto the original eye line.
-    const [o1, o2, g1, g2] = [o[L_EYE], o[R_EYE], g[L_EYE], g[R_EYE]];
-    const od = Math.hypot(o2.x - o1.x, o2.y - o1.y);
-    const gd = Math.hypot(g2.x - g1.x, g2.y - g1.y);
-    const scale = od / gd;
-    const rot = Math.atan2(o2.y - o1.y, o2.x - o1.x) - Math.atan2(g2.y - g1.y, g2.x - g1.x);
+    // Least-squares similarity transform over many stable face points (eyes, nose, mouth, jaw).
+    // Two eye corners alone gave a wrong scale on squinting eyes, so the result looked zoomed in.
+    const n = ALIGN.length;
+    let gx = 0, gy = 0, ox = 0, oy = 0;
+    for (const i of ALIGN) { gx += g[i].x; gy += g[i].y; ox += o[i].x; oy += o[i].y; }
+    gx /= n; gy /= n; ox /= n; oy /= n;
+    let sa = 0, sb = 0, sg = 0;
+    for (const i of ALIGN) {
+      const ax = g[i].x - gx, ay = g[i].y - gy, bx = o[i].x - ox, by = o[i].y - oy;
+      sa += ax * bx + ay * by;
+      sb += ax * by - ay * bx;
+      sg += ax * ax + ay * ay;
+    }
+    const scale = Math.hypot(sa, sb) / sg;
+    const rot = Math.atan2(sb, sa);
+    const o1 = { x: ox, y: oy }, g1 = { x: gx, y: gy };
     bctx.fillStyle = "#000";
     bctx.fillRect(0, 0, W, H);
     bctx.drawImage(orig, 0, 0); // fallback pixels at the edges after the transform
@@ -137,6 +148,51 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   m.fillStyle = "#fff";
   m.fill();
 
+  // 2b. Hair that fell on the forehead in the original (a fringe) must not be pasted back with the face:
+  //     in the band above the eyebrows, cut out of the mask every pixel that is not forehead-coloured skin.
+  if (opts.keepHairline) {
+    const fx0 = Math.max(0, Math.floor(cx - faceW * 0.5)), fx1 = Math.min(W, Math.ceil(cx + faceW * 0.5));
+    const fy0 = Math.max(0, Math.floor(cutY - feather * 3)), fy1 = Math.min(H, Math.ceil(browY - faceH * 0.035));
+    const fw = fx1 - fx0, fh = fy1 - fy0;
+    if (fw > 8 && fh > 4) {
+      const octx = orig.getContext("2d")!;
+      const d = octx.getImageData(fx0, fy0, fw, fh).data;
+      // Skin reference: the brightest 40% of the band (strands and shadows are darker than lit skin).
+      const lum: number[] = [];
+      for (let i = 0; i < d.length; i += 16) lum.push(d[i] + d[i + 1] + d[i + 2]);
+      lum.sort((a, b) => a - b);
+      const thr = lum[Math.floor(lum.length * 0.6)];
+      let r = 0, gg = 0, b = 0, c = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const l = d[i] + d[i + 1] + d[i + 2];
+        if (l >= thr) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; c++; }
+      }
+      if (c) {
+        r /= c; gg /= c; b /= c;
+        const sl = r + gg + b;
+        const hole = canvasOf(fw, fh);
+        const hctx = hole.getContext("2d")!;
+        const hd = hctx.createImageData(fw, fh);
+        let hairPx = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const l = d[i] + d[i + 1] + d[i + 2];
+          const dr = d[i] / l - r / sl;
+          if (l < sl * 0.8 || dr > 0.03) { hd.data[i + 3] = 255; hairPx++; }
+        }
+        // Only when a real part of the forehead is covered (a fringe), not for a few wrinkles.
+        if (hairPx > (d.length / 4) * 0.06) {
+          hctx.putImageData(hd, 0, 0);
+          m.filter = `blur(${Math.max(2, feather)}px)`;
+          m.globalCompositeOperation = "destination-out";
+          // Draw twice so the blurred hole stays solid over thin strands.
+          m.drawImage(hole, fx0, fy0);
+          m.drawImage(hole, fx0, fy0);
+          m.globalCompositeOperation = "source-over";
+        }
+      }
+    }
+  }
+
   // 3. Original face through the mask, on top of the aligned result.
   const face = canvasOf(W, H);
   const f = face.getContext("2d")!;
@@ -144,53 +200,6 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   f.globalCompositeOperation = "destination-in";
   f.drawImage(mask, 0, 0);
   bctx.drawImage(face, 0, 0);
-
-  // 4. Hairline guard: where the original shows bare forehead skin and the result painted something darker
-  //    over it (an invented, lower hairline), put the original skin back.
-  if (opts.keepHairline) {
-    const x0 = Math.max(0, Math.floor(cx - faceW * 0.55));
-    const x1 = Math.min(W, Math.ceil(cx + faceW * 0.55));
-    const y0 = Math.max(0, Math.floor(o[10].y - faceH * 0.5));
-    const y1 = Math.min(H, Math.ceil(cutY + feather * 2));
-    const bw = x1 - x0;
-    const bh = y1 - y0;
-    if (bw > 8 && bh > 8) {
-      const octx = orig.getContext("2d")!;
-      const od = octx.getImageData(x0, y0, bw, bh).data;
-      const bd = bctx.getImageData(x0, y0, bw, bh).data;
-      // Forehead skin sample: a small patch between the eyebrows and the top of the face mesh.
-      const sy = Math.round((browY * 0.6 + o[10].y * 0.4));
-      const sp = octx.getImageData(Math.round(cx - faceW * 0.08), Math.max(0, sy - 3), Math.max(2, Math.round(faceW * 0.16)), 6).data;
-      let sr = 0, sg = 0, sb = 0;
-      for (let i = 0; i < sp.length; i += 4) { sr += sp[i]; sg += sp[i + 1]; sb += sp[i + 2]; }
-      const n = sp.length / 4;
-      sr /= n; sg /= n; sb /= n;
-      const sl = sr + sg + sb;
-      const guard = canvasOf(bw, bh);
-      const gctx = guard.getContext("2d")!;
-      const gd = gctx.createImageData(bw, bh);
-      for (let i = 0; i < od.length; i += 4) {
-        const l = od[i] + od[i + 1] + od[i + 2];
-        if (l < sl * 0.62) continue; // the original is not bright enough to be forehead skin
-        // Same tint as the forehead sample (compare colour ratios, so sun and shadow do not matter much).
-        const dr = od[i] / l - sr / sl, dg = od[i + 1] / l - sg / sl;
-        if (Math.abs(dr) > 0.045 || Math.abs(dg) > 0.035) continue;
-        const rl = bd[i] + bd[i + 1] + bd[i + 2];
-        if (rl < l * 0.84) gd.data[i] = gd.data[i + 1] = gd.data[i + 2] = gd.data[i + 3] = 255;
-      }
-      gctx.putImageData(gd, 0, 0);
-      const soft = canvasOf(W, H);
-      const sctx = soft.getContext("2d")!;
-      sctx.filter = `blur(${Math.max(1.5, feather * 0.6)}px)`;
-      sctx.drawImage(guard, x0, y0);
-      const skin = canvasOf(W, H);
-      const kctx = skin.getContext("2d")!;
-      kctx.drawImage(orig, 0, 0);
-      kctx.globalCompositeOperation = "destination-in";
-      kctx.drawImage(soft, 0, 0);
-      bctx.drawImage(skin, 0, 0);
-    }
-  }
 
   return { blob: await canvasToBlob(base), locked: true };
 }

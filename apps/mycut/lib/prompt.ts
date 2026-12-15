@@ -3,9 +3,9 @@ import { changesBeard, type Angle, type BeardSpec, type HaircutSpec, type HairPr
 const SIDES: Record<HaircutSpec["sides"], string> = {
   "same-as-top": "the same length as the top, one uniform length all over the head",
   taper: "a conservative scissor-over-comb taper, longer at the temples and shorter only at the very bottom",
-  "low-fade": "a low fade that blends from skin just above the ear and neckline up to the top length",
-  "mid-fade": "a mid fade that starts from skin at the temple level and blends smoothly into the top",
-  "high-fade": "a high fade that starts from skin high on the head, near the parietal ridge",
+  "low-fade": "a low fade: shortest just above the ear and at the neckline, blending up into the top length",
+  "mid-fade": "a mid fade: shortest up to the temple level, blending smoothly into the top",
+  "high-fade": "a high fade: shortest high up the sides, almost to the top of the head, with a short blend into the top",
   "skin-zero-hard":
     "shaved completely to the skin (zero) with NO fade and NO blending: a sharp, hard horizontal step where the shaved sides meet the longer hair",
 };
@@ -98,32 +98,28 @@ const VIEW: Record<Angle, string> = {
 const MATCH = "- A second image is attached: the SAME person from another angle, already with this finished haircut. Match it exactly: same lengths, same fade height, same position and width of every line, same hair color. Use it only as a haircut reference. Keep the pose, angle and framing of the FIRST image.";
 
 export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false): string {
-  const sidesGuard = spec.sidesGuardMm > 0 ? ` (clipper guard about ${spec.sidesGuardMm} mm)` : "";
-  const strip = spec.topStyle === "mohawk-strip" && spec.stripWidthCm ? `, about ${spec.stripWidthCm} cm wide` : "";
   if (spec.women) return womenPrompt(spec.women, spec, angle, profile, hasStyleRef);
   const beard = changesBeard(spec);
+  const mohawk = spec.topStyle === "mohawk-strip";
+  const guard = spec.sides === "skin-zero-hard" ? "" : spec.sidesGuardMm > 0 ? `. The shortest part is about ${spec.sidesGuardMm} mm of hair, not bare skin` : ". The shortest part is bare skin";
+  // Short and concrete: long rule lists made the small edit model repaint the hair in a glossy, bleached way.
+  const cut = mohawk
+    ? `Mohawk: both sides of the head shaved to the skin with a hard step and no fade, one strip of hair about ${spec.stripWidthCm || 6} cm wide along the middle of the head from the forehead to the nape, about ${spec.topLengthCm} cm long, ${spec.topLengthCm >= 4 ? "brushed up and slightly back" : "standing short"}.`
+    : spec.sides === "same-as-top"
+      ? `Buzz cut: the whole head clipped to one even length of about ${Math.max(1, Math.round(spec.topLengthCm * 10))} mm, short stubble with the scalp slightly visible.`
+      : `Sides and back: ${SIDES[spec.sides]}${guard}. Top: about ${spec.topLengthCm} cm long, ${TOP[spec.topStyle]}.`;
+  const fringe = spec.topStyle === "crop-fringe" || spec.topStyle === "textured";
   return [
-    `Edit this photo (${VIEW[angle]}) of a real person. Change ONLY the hair on the head${beard ? " and the facial hair" : ""}, to this look:`,
-    `- Sides: ${SIDES[spec.sides]}${sidesGuard}.`,
-    `- Top: about ${spec.topLengthCm} cm long, ${TOP[spec.topStyle]}${strip}.`,
-    `- Back and neckline: ${spec.back.replace(/-/g, " ")}.`,
-    spec.lineUp ? "- Crisp line-up at the hairline and around the ears." : "- Natural hairline, no line-up.",
-    beard ? `- Facial hair: change it to ${beardText(spec.beard!)}. Same hair color as the head hair.` : "",
-    spec.notes ? `- Barber notes: ${spec.notes}` : "",
-    hasStyleRef ? MATCH : "",
-    profile?.promptNotes ? `- The client's real hair (keep its color and texture): ${profile.promptNotes}` : "",
-    "",
-    "Strict rules:",
-    beard
-      ? "- Keep the eyes, eyebrows, nose, lips, ears, skin tone, moles, earrings, expression, head shape and head position exactly as in the photo. Only the facial hair may change on the face."
-      : "- Keep the face, eyes, eyebrows, nose, mouth, ears, skin, beard, moles, earrings, expression, head shape and head position exactly as in the photo.",
-    "- Keep the same camera angle, framing, crop, image size, lighting, background and clothing.",
-    "- Keep every mole, scar, freckle and skin mark on the face, ears and neck exactly where it is. Do not invent new moles, marks or scars, also not on scalp that becomes visible.",
-    "- Keep the person's real hairline exactly as in the photo, including the forehead height and any receding temples. Never draw hair on skin that is bare in the photo. Hair may only get shorter or be restyled; it never grows in new places.",
-    "- This is a real phone photo. Keep its grain, sharpness and lighting. The hair must look like real hair: individual hairs, slightly uneven natural density, and scalp showing through where it is clipped very short. No smooth, painted, CGI or plastic look.",
-    beard ? "- Where facial hair is removed, show real skin with pores, the same tone and light as the cheeks, with a faint natural shadow. Not airbrushed." : "",
-    "- Natural hair color and texture matching the original hair. No retouching, no beautifying.",
+    `Change only the haircut${beard ? " and the facial hair" : ""} in this photo (${VIEW[angle]}).`,
+    cut,
+    spec.lineUp ? "Crisp line-up at the hairline and around the ears." : "",
+    fringe ? "" : "No hair falls on the forehead: the forehead is fully bare skin up to the hairline.",
+    beard ? `Facial hair: ${beardText(spec.beard!)}, real skin with pores where it is shaved.` : "",
+    spec.notes ? `Barber notes: ${spec.notes}` : "",
+    hasStyleRef ? "The second image shows the same person with this finished haircut from another angle: match its lengths and lines, keep the pose and framing of the first image." : "",
+    `Keep the person's own natural hair color, the same shade as in the photo, matte, not lighter, not blonde, not bleached, not dyed.${profile?.promptNotes ? ` Real hair: ${profile.promptNotes}` : ""}`,
+    `Keep the face, ${beard ? "" : "beard, "}ears, moles, skin, clothes, lighting, background and framing unchanged. Realistic unedited phone photo.`,
   ]
     .filter(Boolean)
-    .join("\n");
+    .join(" ");
 }

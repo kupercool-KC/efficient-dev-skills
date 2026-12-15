@@ -176,12 +176,12 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
 
 
 /* Style library cards with a photo */
-.presets { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.preset { padding: 0 0 8px; overflow: hidden; display: grid; gap: 2px; align-content: start; }
-.preset img, .preset .asis { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: 50% 12%; display: block; background: var(--panel); margin-bottom: 6px; }
+.presets { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.preset { padding: 0 0 10px; overflow: hidden; display: grid; gap: 2px; align-content: start; }
+.preset img, .preset .asis { width: 100%; aspect-ratio: 1; object-fit: cover; object-position: 50% 6%; display: block; background: var(--panel); margin-bottom: 6px; }
 .preset .asis { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .preset b, .preset span.muted { padding: 0 10px; }
-.presets.beards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.presets.beards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .presets.beards .preset img, .presets.beards .preset .asis { aspect-ratio: 1; object-position: 50% 30%; }
 
 @media (max-width: 900px) {
@@ -191,8 +191,8 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
   /* Presets become one swipeable row, so the picture stays close to the thumb. */
   .presets { display: flex; overflow-x: auto; scroll-snap-type: x proximity; gap: 8px; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
   .presets::-webkit-scrollbar { display: none; }
-  .preset { flex: 0 0 40%; scroll-snap-align: start; }
-  .presets.beards .preset { flex: 0 0 28%; }
+  .preset { flex: 0 0 68%; scroll-snap-align: start; }
+  .presets.beards .preset { flex: 0 0 42%; }
   .chip, .tabs button { min-height: 40px; }
   .approve-bar { position: sticky; bottom: 0; z-index: 5; margin-inline: -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 70%, transparent); }
   .wrap { padding-bottom: 24px; }
@@ -200,3 +200,17 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media print { .topbar, .noprint { display: none !important; } body { background: #fff; color: #000; } .panel, .card { border-color: #ccc; background: #fff; } .muted { color: #444; } }
+
+/* Sides gauge: fade height on a head outline + clipper number */
+.gauge { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel-2); }
+.gauge svg { width: 132px; height: auto; touch-action: none; cursor: ns-resize; outline: none; }
+.gauge svg.fixed { cursor: default; }
+.gauge .head { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+.gauge .long { fill: #6b6b78; opacity: .55; }
+.gauge .short { fill: var(--accent); opacity: .16; }
+.gauge .ear { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
+.gauge .line { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; transition: y1 200ms var(--ease-out), y2 200ms var(--ease-out); }
+.gauge .grip { fill: var(--accent); }
+.gauge svg:focus-visible .grip { stroke: #fff; stroke-width: 2; }
+.chip.num { min-width: 40px; text-align: center; }
+@media (max-width: 420px) { .gauge { grid-template-columns: 104px minmax(0, 1fr); } .gauge svg { width: 104px; } }
