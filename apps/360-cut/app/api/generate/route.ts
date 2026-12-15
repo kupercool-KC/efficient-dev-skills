@@ -1,12 +1,22 @@
 import { NextResponse } from "next/server";
 import { buildPrompt } from "@/lib/prompt";
-import { gemini, hasImageApi, hasKey, IMAGE_MODEL } from "@/lib/gemini";
+import { gemini, hasImageApi, hasKey, IMAGE_MODEL, TEXT_MODEL } from "@/lib/gemini";
 import type { Angle, HaircutSpec, HairProfile } from "@/lib/types";
 
 export const maxDuration = 60;
 
-export async function GET() {
-  return NextResponse.json({ imageApi: hasImageApi(), textApi: hasKey() });
+export async function GET(req: Request) {
+  const status: Record<string, unknown> = { imageApi: hasImageApi(), textApi: hasKey() };
+  // ?check=1 makes one tiny call to confirm the key and the text model really work.
+  if (hasKey() && new URL(req.url).searchParams.get("check")) {
+    try {
+      await gemini(TEXT_MODEL, [{ text: "Reply with the word ok." }], {});
+      status.check = "ok";
+    } catch (e) {
+      status.check = (e as Error).message;
+    }
+  }
+  return NextResponse.json(status);
 }
 
 export async function POST(req: Request) {
