@@ -7,7 +7,8 @@ import type { Angle, HaircutSpec, HairProfile } from "@/lib/types";
 export const maxDuration = 60;
 
 export async function GET(req: Request) {
-  const status: Record<string, unknown> = { imageApi: imageProvider() !== null, provider: imageProvider(), textApi: hasKey() };
+  const provider = imageProvider(req.headers.get("x-vercel-oidc-token"));
+  const status: Record<string, unknown> = { imageApi: provider !== null, provider, textApi: hasKey() };
   // ?check=1 makes one tiny call to confirm the key and the text model really work.
   if (hasKey() && new URL(req.url).searchParams.get("check")) {
     try {
@@ -21,7 +22,8 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!imageProvider()) return NextResponse.json({ error: "no-image-api" }, { status: 501 });
+  const oidc = req.headers.get("x-vercel-oidc-token");
+  if (!imageProvider(oidc)) return NextResponse.json({ error: "no-image-api" }, { status: 501 });
   const { angle, spec, image, refs, profile, width, height } = (await req.json()) as {
     angle: Angle;
     spec: HaircutSpec;
@@ -39,6 +41,7 @@ export async function POST(req: Request) {
       refs: refs ?? [],
       width: width ?? 768,
       height: height ?? 1024,
+      oidc,
     });
     return NextResponse.json(out);
   } catch (e) {
