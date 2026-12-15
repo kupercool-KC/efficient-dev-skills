@@ -1,6 +1,6 @@
 // Server-only: picks the image-editing provider from the environment.
 //  1. Cloudflare Workers AI (FLUX.2 klein). Has a free daily allowance.
-//  2. Vercel AI Gateway (uses the team's free monthly credit). On by default on Vercel; AI_GATEWAY_IMAGES=off disables it.
+//  2. Vercel AI Gateway (uses the team's free monthly credit). Needs AI_GATEWAY_IMAGES=on. Checked 2026-12-15: the free tier refuses the Gemini image models, so it only works with bought credit.
 //  3. Gemini image models directly. Paid only, so they need GEMINI_IMAGE_API=on.
 //  4. None: the app falls back to manual mode.
 import { gemini, hasKey, IMAGE_MODEL } from "./gemini";
@@ -13,7 +13,7 @@ const gatewayToken = (oidc?: string | null) => process.env.AI_GATEWAY_API_KEY ||
 export type Provider = "cloudflare" | "gateway" | "gemini" | null;
 export function imageProvider(oidc?: string | null): Provider {
   if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) return "cloudflare";
-  if (process.env.AI_GATEWAY_IMAGES !== "off" && gatewayToken(oidc)) return "gateway";
+  if (process.env.AI_GATEWAY_IMAGES === "on" && gatewayToken(oidc)) return "gateway";
   if (hasKey() && process.env.GEMINI_IMAGE_API === "on") return "gemini";
   return null;
 }
