@@ -144,7 +144,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     const r = await specFromPhoto(f, spec);
     setParsing(false);
     if (r.spec) await show(r.spec);
-    else setPhotoErr(r.error === "no-text-api" ? "קריאת תמונת השראה לא זמינה כרגע." : `לא הצלחתי לקרוא את התמונה: ${r.error}`);
+    else setPhotoErr(r.error === "no-text-api" ? "קריאת תמונת השראה לא זמינה כרגע." : "לא הצלחתי לקרוא את התמונה. נסו שוב בעוד רגע.");
   };
 
   const runAnalysis = useCallback(async () => {
@@ -212,7 +212,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
             {result && session!.locked[angle] && <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>}
           </div>
           {err && st === "error" && (
-            <div className="notice">לא הצלחתי ליצור את התמונה: {err} <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
+            <div className="notice">התמונה לא נוצרה הפעם. <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
           )}
           {st === "manual" && session && (
             <ManualAngle angle={angle} photo={client.photos[angle]!} spec={session.spec} profile={client.profile}
@@ -375,7 +375,7 @@ function HairAnalysis({ profile, analyzing, error, onRun, onPick }: {
           {analyzing ? <><span className="spin" /> בודק…</> : profile ? "בדוק שוב" : "בדוק תמונות"}
         </button>
       </div>
-      {error && <div className="notice small">הבדיקה לא הצליחה: {error}</div>}
+      {error && <div className="notice small">הבדיקה לא זמינה כרגע. נסו שוב בעוד רגע.</div>}
       {profile && (
         <>
           <p className="small" style={{ margin: 0 }}>{facts.join(" · ")}</p>

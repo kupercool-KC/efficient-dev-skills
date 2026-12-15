@@ -11,12 +11,19 @@ export const hasImageApi = () => hasKey() && process.env.GEMINI_IMAGE_API === "o
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } };
 
 export async function gemini(model: string, parts: Part[], generationConfig: Record<string, unknown>) {
-  const res = await fetch(`${BASE}/${model}:generateContent`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
-    body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
-  });
-  const json = await res.json();
+  // The free tier is sometimes busy for a few seconds: try up to three times before giving up.
+  let res!: Response;
+  let json: { error?: { message?: string } } & Record<string, unknown> = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 1500 * attempt));
+    res = await fetch(`${BASE}/${model}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY! },
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig }),
+    });
+    json = await res.json().catch(() => ({}));
+    if (res.ok || ![429, 500, 503].includes(res.status)) break;
+  }
   if (!res.ok) throw new Error(json?.error?.message || `Gemini ${res.status}`);
   return json as {
     candidates?: { content?: { parts?: { text?: string; inlineData?: { mimeType: string; data: string } }[] } }[];

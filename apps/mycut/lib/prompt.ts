@@ -118,6 +118,7 @@ export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfi
       ? "- Keep the eyes, eyebrows, nose, lips, ears, skin tone, moles, earrings, expression, head shape and head position exactly as in the photo. Only the facial hair may change on the face."
       : "- Keep the face, eyes, eyebrows, nose, mouth, ears, skin, beard, moles, earrings, expression, head shape and head position exactly as in the photo.",
     "- Keep the same camera angle, framing, crop, image size, lighting, background and clothing.",
+    "- Keep every mole, scar, freckle and skin mark on the face, ears and neck exactly where it is. Do not invent new moles, marks or scars, also not on scalp that becomes visible.",
     "- Keep the person's real hairline exactly as in the photo, including the forehead height and any receding temples. Never draw hair on skin that is bare in the photo. Hair may only get shorter or be restyled; it never grows in new places.",
     "- This is a real phone photo. Keep its grain, sharpness and lighting. The hair must look like real hair: individual hairs, slightly uneven natural density, and scalp showing through where it is clipped very short. No smooth, painted, CGI or plastic look.",
     beard ? "- Where facial hair is removed, show real skin with pores, the same tone and light as the cheeks, with a faint natural shadow. Not airbrushed." : "",
