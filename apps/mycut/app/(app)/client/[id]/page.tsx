@@ -216,6 +216,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
             {result && session!.locked[angle] && <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>}
           </div>
           {err && st === "error" && (
+            err === "quota" ? <div className="notice">הגענו למכסת התמונות להיום. היא מתחדשת בשעה {new Date(Date.UTC(2026, 0, 1, 0)).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}, והתמונות שכבר נוצרו נשמרו.</div> :
             <div className="notice">התמונה לא נוצרה הפעם. <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
           )}
           {st === "manual" && session && (
@@ -318,7 +319,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
               </select>
             ) : <span />}
             <button className="btn ghost small" onClick={async () => {
-              if (!confirm("למחוק את הלקוח ואת כל התמונות שלו מהמכשיר?")) return;
+              if (!confirm("למחוק את הלקוח ואת כל התמונות שלו לצמיתות?")) return;
               await deleteClient(id);
               router.push("/studio");
             }}>מחיקת לקוח</button>

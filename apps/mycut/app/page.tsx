@@ -17,7 +17,7 @@ export default function Landing() {
           </p>
           <div className="cta">
             <a href="/studio" className="btn primary">לנסות על לקוח אחד</a>
-            <span className="muted small">חינם. התמונות נשארות במכשיר שלך.</span>
+            <span className="muted small">חינם. התמונות של הלקוחות נשארות פרטיות.</span>
           </div>
           <ol className="steps">
             <li><b>1</b>מצלמים 3 תמונות</li>

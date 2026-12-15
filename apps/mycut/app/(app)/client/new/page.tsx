@@ -145,7 +145,7 @@ export default function NewClient() {
 
       <label className="panel row" style={{ cursor: "pointer" }}>
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-        <span>הלקוח מסכים שיצלמו אותו לצורך הדמיית התספורת. התמונות נשמרות רק במכשיר הזה ואפשר למחוק אותן בכל רגע.</span>
+        <span>הלקוח מסכים שיצלמו אותו לצורך הדמיית התספורת. התמונות נשמרות באופן פרטי, רק לשימוש המספרה, ואפשר למחוק אותן בכל רגע.</span>
       </label>
 
       <button className="btn primary big" disabled={!ready || saving} onClick={save}>

@@ -55,6 +55,9 @@ export async function POST(req: Request) {
     }
     return NextResponse.json(await editImage({ ...base, prompt: buildPrompt(spec, angle, profile) }));
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+    const msg = (e as Error).message;
+    // The free daily allowance of the image provider is used up; it renews at 00:00 UTC.
+    if (/daily free allocation|neurons/i.test(msg)) return NextResponse.json({ error: "quota" }, { status: 429 });
+    return NextResponse.json({ error: msg }, { status: 502 });
   }
 }

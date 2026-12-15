@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { listClients } from "@/lib/db";
 import { serverStatus } from "@/lib/client-api";
+import { getCode, setCode, storeStatus, syncAll } from "@/lib/sync";
 import type { Client } from "@/lib/types";
 import { Img } from "@/components/Img";
 
@@ -9,9 +10,22 @@ export default function Home() {
   const [clients, setClients] = useState<Client[] | null>(null);
   const [api, setApi] = useState<boolean | null>(null);
   const [q, setQ] = useState("");
+  const [store, setStore] = useState<"off" | "no-code" | "bad-code" | "on" | "syncing" | "failed" | null>(null);
+  const [code, setCodeText] = useState("");
+  const sync = async () => {
+    const st = await storeStatus();
+    if (st !== "on") return setStore(st);
+    setStore("syncing");
+    const r = await syncAll();
+    if (r.pulled) setClients(await listClients());
+    setStore(r.ok ? "on" : "failed");
+  };
   useEffect(() => {
     listClients().then(setClients);
     serverStatus().then((s) => setApi(s.imageApi));
+    setCodeText(getCode());
+    sync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const shown = (clients ?? []).filter((c) => !q || c.name.includes(q) || c.phone?.includes(q));
 
@@ -58,7 +72,23 @@ export default function Home() {
           ))}
         </div>
       )}
-      <p className="muted small">כל התמונות נשמרות רק על המכשיר הזה, לא בשרת.</p>
+      {(store === "no-code" || store === "bad-code") && (
+        <form className="panel stack" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); setCode(code); sync(); }}>
+          <b>גיבוי הלקוחות</b>
+          <span className="muted small">מקלידים את הקוד האישי פעם אחת, והלקוחות נשמרים גם מחוץ למכשיר ומופיעים בכל מכשיר שבו מקלידים אותו.</span>
+          <div className="row" style={{ gap: 8 }}>
+            <input className="input" type="password" autoComplete="off" placeholder="הקוד האישי" value={code} onChange={(e) => setCodeText(e.target.value)} style={{ flex: 1 }} />
+            <button className="btn primary" disabled={code.trim().length < 6}>שמירה</button>
+          </div>
+          {store === "bad-code" && <span className="small" style={{ color: "var(--danger, #e66)" }}>הקוד לא נכון.</span>}
+        </form>
+      )}
+      <p className="muted small">
+        {store === "on" ? "כל הלקוחות מגובים. התמונות פרטיות ונגישות רק עם הקוד האישי."
+          : store === "syncing" ? "מגבה את הלקוחות…"
+          : store === "failed" ? "הגיבוי לא הושלם. ננסה שוב בכניסה הבאה; הכול שמור במכשיר."
+          : "התמונות שמורות כרגע רק במכשיר הזה."}
+      </p>
     </div>
   );
 }
