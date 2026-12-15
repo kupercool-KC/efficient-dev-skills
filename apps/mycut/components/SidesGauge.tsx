@@ -74,6 +74,22 @@ export function SidesGauge({ spec, onChange }: { spec: HaircutSpec; onChange: (s
           </div>
         </div>
       </div>
+      <div className="lens">
+        <label>
+          <b>אורך למעלה: {spec.topLengthCm} ס״מ</b>
+          <input type="range" min={0.5} max={12} step={0.5} defaultValue={spec.topLengthCm} key={`t${spec.topLengthCm}`} aria-label="אורך למעלה"
+            onPointerUp={(e) => { const v = Number(e.currentTarget.value); if (v !== spec.topLengthCm) onChange({ ...spec, topLengthCm: v }); }}
+            onKeyUp={(e) => { const v = Number(e.currentTarget.value); if (v !== spec.topLengthCm) onChange({ ...spec, topLengthCm: v }); }} />
+        </label>
+        {spec.topStyle === "mohawk-strip" && (
+          <label>
+            <b>רוחב הפס: {spec.stripWidthCm ?? 6} ס״מ</b>
+            <input type="range" min={2} max={10} step={0.5} defaultValue={spec.stripWidthCm ?? 6} key={`w${spec.stripWidthCm}`} aria-label="רוחב הפס"
+              onPointerUp={(e) => { const v = Number(e.currentTarget.value); if (v !== (spec.stripWidthCm ?? 6)) onChange({ ...spec, stripWidthCm: v }); }}
+              onKeyUp={(e) => { const v = Number(e.currentTarget.value); if (v !== (spec.stripWidthCm ?? 6)) onChange({ ...spec, stripWidthCm: v }); }} />
+          </label>
+        )}
+      </div>
     </div>
   );
 }

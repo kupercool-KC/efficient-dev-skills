@@ -214,3 +214,6 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
 .gauge svg:focus-visible .grip { stroke: #fff; stroke-width: 2; }
 .chip.num { min-width: 40px; text-align: center; }
 @media (max-width: 420px) { .gauge { grid-template-columns: 104px minmax(0, 1fr); } .gauge svg { width: 104px; } }
+.gauge .lens { grid-column: 1 / -1; display: grid; gap: 10px; }
+.gauge .lens label { display: grid; gap: 4px; }
+.gauge .lens input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
