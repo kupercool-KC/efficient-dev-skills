@@ -7,7 +7,9 @@ import { NextResponse } from "next/server";
 export const maxDuration = 60;
 
 const codes = () => (process.env.BARBER_CODES ?? "").split(",").map((c) => c.trim()).filter((c) => c.length >= 6);
-const ready = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN) && codes().length > 0;
+const ready = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) && codes().length > 0;
+/** The store is reached with the deployment's own short-lived identity (no stored key), or a token when one is set. */
+const auth = (req: Request) => ({ oidcToken: req.headers.get("x-vercel-oidc-token") ?? undefined });
 const FILE = /^[a-z0-9-]{8,64}\/(meta\.json|[a-z0-9-]{1,80}\.jpg)$/i;
 
 /** The folder of this barber, or null when the code is not one of the allowed ones. */
@@ -29,17 +31,18 @@ export async function GET(req: Request) {
       const files: { path: string; at: number }[] = [];
       let cursor: string | undefined;
       do {
-        const page = await list({ prefix: `${ns}/`, cursor, limit: 1000 });
+        const page = await list({ prefix: `${ns}/`, cursor, limit: 1000, ...auth(req) });
         for (const b of page.blobs) files.push({ path: b.pathname.slice(ns.length + 1), at: new Date(b.uploadedAt).getTime() });
         cursor = page.hasMore ? page.cursor : undefined;
       } while (cursor);
       return NextResponse.json({ files });
     }
     if (!FILE.test(path)) return NextResponse.json({ error: "bad path" }, { status: 400 });
-    const blob = await get(`${ns}/${path}`, { access: "private", useCache: false });
+    const blob = await get(`${ns}/${path}`, { access: "private", useCache: false, ...auth(req) });
     if (!blob || blob.statusCode !== 200) return NextResponse.json({ error: "missing" }, { status: 404 });
     return new NextResponse(blob.stream, { headers: { "content-type": path.endsWith(".json") ? "application/json" : "image/jpeg", "cache-control": "private, no-store" } });
-  } catch {
+  } catch (e) {
+    console.error("store", (e as Error).message);
     return NextResponse.json({ error: "store" }, { status: 502 });
   }
 }
@@ -53,9 +56,10 @@ export async function PUT(req: Request) {
   const body = Buffer.from(await req.arrayBuffer());
   if (!body.length || body.length > 4_000_000) return NextResponse.json({ error: "size" }, { status: 413 });
   try {
-    await put(`${ns}/${path}`, body, { access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: path.endsWith(".json") ? "application/json" : "image/jpeg" });
+    await put(`${ns}/${path}`, body, { access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: path.endsWith(".json") ? "application/json" : "image/jpeg", ...auth(req) });
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (e) {
+    console.error("store", (e as Error).message);
     return NextResponse.json({ error: "store" }, { status: 502 });
   }
 }
@@ -68,12 +72,13 @@ export async function DELETE(req: Request) {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!/^[a-z0-9-]{8,64}$/i.test(id)) return NextResponse.json({ error: "bad id" }, { status: 400 });
   try {
-    const page = await list({ prefix: `${ns}/${id}/`, limit: 1000 });
+    const page = await list({ prefix: `${ns}/${id}/`, limit: 1000, ...auth(req) });
     const urls = page.blobs.map((b) => b.url);
-    if (urls.length) await del(urls);
-    await put(`${ns}/${id}/meta.json`, JSON.stringify({ id, deleted: true, savedAt: Date.now() }), { access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
+    if (urls.length) await del(urls, auth(req));
+    await put(`${ns}/${id}/meta.json`, JSON.stringify({ id, deleted: true, savedAt: Date.now() }), { access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json", ...auth(req) });
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (e) {
+    console.error("store", (e as Error).message);
     return NextResponse.json({ error: "store" }, { status: 502 });
   }
 }
