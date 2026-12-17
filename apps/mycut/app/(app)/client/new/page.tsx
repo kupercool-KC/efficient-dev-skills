@@ -1,10 +1,10 @@
 "use client";
 import { Icon } from "@/components/Icon";
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { ANGLES, type Angle, type Client, type Gender } from "@/lib/types";
 import { newId, saveClient } from "@/lib/db";
-import { blobToCanvas, canvasToBlob, hasFace } from "@/lib/faceLock";
+import { blobToCanvas, canvasToBlob, facesFront, hasFace } from "@/lib/faceLock";
 import { sortPhotos } from "@/lib/client-api";
 import { Img } from "@/components/Img";
 
@@ -23,6 +23,17 @@ export default function NewClient() {
   const inputs = useRef<Partial<Record<Angle, HTMLInputElement | null>>>({});
 
   const [sorting, setSorting] = useState(false);
+  // A side or back slot that holds a photo taken from the front gives a wrong picture later, so say it now.
+  const [misplaced, setMisplaced] = useState<Angle[]>([]);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const bad: Angle[] = [];
+      for (const a of ["left", "right", "back"] as Angle[]) if (photos[a] && (await facesFront(photos[a]!)) === true) bad.push(a);
+      if (live) setMisplaced(bad);
+    })();
+    return () => { live = false; };
+  }, [photos]);
   const checkFront = (b?: Blob) => {
     if (!b) return setFaceOk({});
     hasFace(b).then((ok) => setFaceOk({ front: ok }));
@@ -117,6 +128,7 @@ export default function NewClient() {
             </div>
           ))}
         </div>
+        {misplaced.length > 0 && <div className="notice">{misplaced.map((a) => ANGLES.find((x) => x.id === a)!.label).join(", ")}: התמונה נראית כמו צילום מהחזית. כדאי לצלם שוב מהצד, או לשנות את הזווית בתווית שעל התמונה.</div>}
         {faceOk.front === false && <div className="notice">בתמונת החזית לא רואים פנים. אם זו תמונת צד, שנו את הזווית בתווית שעל התמונה. אחרת כדאי לצלם שוב מקרוב ובאור טוב.</div>}
         {faceOk.front === true && <span className="badge ok">✓ הפנים בחזית נקלטו טוב</span>}
       </div>
