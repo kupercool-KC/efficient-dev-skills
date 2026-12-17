@@ -90,6 +90,7 @@ a.card:hover { transform: translateY(-2px); border-color: #3d3d47; }
 .compare .handle::after { content: "⟷"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: var(--accent); color: var(--accent-ink); width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .compare .lbl { position: absolute; top: 10px; font-size: 12px; background: rgba(0,0,0,.6); padding: 3px 10px; border-radius: 999px; }
 .compare .shimmer { position: absolute; inset: auto 12px 12px 12px; display: flex; gap: 10px; align-items: center; justify-content: center; padding: 10px; border-radius: 12px; background: rgba(12,12,14,.78); font-size: 14px; font-weight: 600; animation: enter 250ms var(--ease-out) both; }
+.compare .shimmer.note { flex-wrap: wrap; text-align: center; font-weight: 500; z-index: 2; }
 .compare.busy::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.09) 50%, transparent 70%); animation: sweep 1.4s linear infinite; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 

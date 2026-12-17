@@ -7,7 +7,7 @@ import { BEARD_HE, CATALOG, WOMEN_CATALOG } from "@/lib/catalog";
 import { barberPlan } from "@/lib/barber";
 import { deleteClient, getClient, newId, saveClient } from "@/lib/db";
 import { analyze, generate, parseRequest, serverStatus, specFromPhoto } from "@/lib/client-api";
-import { lockFace } from "@/lib/faceLock";
+import { facesFront, lockFace } from "@/lib/faceLock";
 import { buildPrompt } from "@/lib/prompt";
 import { BEARD_STYLES, HAIR_TWEAKS, WOMEN_GROUPS, WOMEN_TWEAKS, setBeard, setWomen, specKey, specTitle } from "@/lib/tweaks";
 import { BarberMap } from "@/components/BarberMap";
@@ -43,9 +43,22 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
 
   useEffect(() => {
     serverStatus().then(setApi);
-    getClient(id).then((c) => {
+    getClient(id).then(async (c) => {
+      // A front photo filed as a side, while the "front" place holds a side photo: put the two back in their places.
+      // Pictures already made for those two places belonged to the wrong view, so they are made again.
+      try {
+        if (c?.photos.front && (await facesFront(c.photos.front)) !== true) {
+          for (const a of ["right", "left", "back"] as Angle[]) {
+            if (!c.photos[a] || (await facesFront(c.photos[a]!)) !== true) continue;
+            [c.photos.front, c.photos[a]] = [c.photos[a], c.photos.front];
+            for (const s of c.sessions) for (const x of ["front", a] as Angle[]) if (s.results[x]) s.locked[x] = false; // hidden and made again
+            await saveClient(c);
+            break;
+          }
+        }
+      } catch { /* leave the photos as they are */ }
       setClient(c ?? null);
-      const last = c?.sessions.filter((s) => Object.keys(s.results).length).at(-1);
+      const last = c?.sessions.filter((s) => Object.keys(s.results).length).at(-1) ?? c?.sessions.at(-1);
       if (last) {
         setSpec(last.spec);
         setViewId(last.id);
@@ -219,15 +232,19 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
           <div className="row spread">
             <h1 style={{ margin: 0 }}>{client.name}</h1>
           </div>
-          <Compare before={client.photos[angle]} after={after} busy={st === "working"} />
+          <Compare before={client.photos[angle]} after={after} busy={st === "working"} note={
+            !session ? "בחרו תספורת מהספרייה, והיא תופיע כאן על התמונה." :
+            st === "error" && err !== "quota" ? <>התספורת לא הוכנה על התמונה הזו. <button className="btn small" onClick={() => { mark(key(session.id, angle)); ensure(session.id, angle); }}>לנסות שוב</button></> :
+            undefined} />
           <Turn angles={angles.map((a) => a.id)} value={angle} onChange={setAngle} />
+          {angles.length > 1 && <div className="small muted">גררו את הנקודה כדי לראות את אותה תספורת מכל צד שצולם. גררו על התמונה כדי להשוות לפני ואחרי.</div>}
           <div className="row spread" style={{ minHeight: 26 }}>
             <b className="small">{session ? specTitle(session.spec) : "התמונה המקורית. בחרו תספורת כדי לראות אותה כאן."}</b>
             {result && session!.locked[angle] && <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>}
           </div>
           {err && st === "error" && (
             err === "quota" ? <div className="notice">הגענו למכסת התמונות להיום. היא מתחדשת בשעה {new Date(Date.UTC(2026, 0, 1, 0)).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}, והתמונות שכבר נוצרו נשמרו.</div> :
-            <div className="notice">התמונה לא נוצרה הפעם. <button className="btn small" onClick={() => { mark(key(session!.id, angle)); ensure(session!.id, angle); }}>לנסות שוב</button></div>
+null
           )}
           {st === "manual" && session && (
             <ManualAngle angle={angle} photo={client.photos[angle]!} spec={session.spec} profile={client.profile}

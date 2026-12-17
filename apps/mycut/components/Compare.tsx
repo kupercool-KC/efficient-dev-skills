@@ -1,12 +1,12 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useObjectUrl } from "./useObjectUrl";
 
 /**
  * Before/after slider. Drag anywhere on the image.
  * When the "after" picture changes, the new one fades in over the old one instead of blinking.
  */
-export function Compare({ before, after, busy, label }: { before?: Blob; after?: Blob; busy?: boolean; label?: string }) {
+export function Compare({ before, after, busy, label, note }: { before?: Blob; after?: Blob; busy?: boolean; label?: string; note?: ReactNode }) {
   const b = useObjectUrl(before);
   const [layers, setLayers] = useState<{ url: string; id: number }[]>([]);
   const [pos, setPos] = useState(50);
@@ -49,7 +49,9 @@ export function Compare({ before, after, busy, label }: { before?: Blob; after?:
       {has && <div className="handle" style={{ left: `${pos}%` }} />}
       {has && <span className="lbl" style={{ left: 10 }}>לפני</span>}
       {has && <span className="lbl" style={{ right: 10 }}>{label ?? "אחרי"}</span>}
-      {busy && <div className="shimmer"><span className="spin" /> יוצר את התספורת…</div>}
+      {!has && b && <span className="lbl" style={{ left: 10 }}>התמונה המקורית</span>}
+      {busy && <div className="shimmer"><span className="spin" /> מכינים את התספורת על התמונה הזו…</div>}
+      {!busy && note && <div className="shimmer note">{note}</div>}
     </div>
   );
 }
