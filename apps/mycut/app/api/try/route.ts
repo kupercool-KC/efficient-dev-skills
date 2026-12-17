@@ -18,7 +18,10 @@ export async function GET(req: Request) {
   try {
     const src = await fetch(new URL(`/${u.searchParams.get("src") || "landing/before"}.jpg`, u.origin));
     const image = Buffer.from(await src.arrayBuffer()).toString("base64");
-    const out = await editImage({ prompt, image, refs: [], width: 768, height: 1024, model: u.searchParams.get("m") || undefined, oidc: req.headers.get("x-vercel-oidc-token") });
+    // &ref=<public path>: a picture of the wanted hairstyle, sent as the second image.
+    const refPath = u.searchParams.get("ref");
+    const style = refPath ? Buffer.from(await (await fetch(new URL(`/${refPath}.jpg`, u.origin))).arrayBuffer()).toString("base64") : undefined;
+    const out = await editImage({ prompt, image, style, refs: [], width: 768, height: 1024, model: u.searchParams.get("m") || undefined, oidc: req.headers.get("x-vercel-oidc-token") });
     return new NextResponse(Buffer.from(out.image, "base64"), { headers: { "content-type": out.mime, "cache-control": "no-store" } });
   } catch (e) {
     return new NextResponse((e as Error).message, { status: 502 });
