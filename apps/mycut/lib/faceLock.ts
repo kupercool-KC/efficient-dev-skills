@@ -1,5 +1,5 @@
 "use client";
-import type { FaceLandmarker as FL, NormalizedLandmark } from "@mediapipe/tasks-vision";
+import type { FaceLandmarker as FL, ImageSegmenter as IS, NormalizedLandmark } from "@mediapipe/tasks-vision";
 
 // Face lock: after the model edits the hair, paste the client's ORIGINAL face back, pixel for pixel.
 // Runs fully in the browser (MediaPipe, free).
@@ -31,6 +31,106 @@ function getLandmarker() {
     })();
   }
   return landmarker;
+}
+
+let segmenter: Promise<IS> | null = null;
+function getSegmenter() {
+  if (!segmenter) {
+    segmenter = (async () => {
+      const { ImageSegmenter, FilesetResolver } = await import("@mediapipe/tasks-vision");
+      const fileset = await FilesetResolver.forVisionTasks(WASM);
+      return ImageSegmenter.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: "/mediapipe/hair_segmenter.tflite" },
+        runningMode: "IMAGE",
+        outputConfidenceMasks: true,
+        outputCategoryMask: false,
+      });
+    })();
+  }
+  return segmenter;
+}
+
+/** How sure the segmenter is that each pixel is head hair (0..1), at the canvas size. */
+async function hairMask(c: HTMLCanvasElement): Promise<Float32Array | null> {
+  const seg = await getSegmenter();
+  const res = seg.segment(c);
+  const m = res.confidenceMasks?.[1]; // class 1 = hair
+  if (!m) return null;
+  const src = m.getAsFloat32Array();
+  const out = new Float32Array(c.width * c.height);
+  const mw = m.width, mh = m.height;
+  for (let y = 0; y < c.height; y++) {
+    const sy = Math.min(mh - 1, Math.floor((y * mh) / c.height)) * mw;
+    for (let x = 0; x < c.width; x++) out[y * c.width + x] = src[sy + Math.min(mw - 1, Math.floor((x * mw) / c.width))];
+  }
+  res.close();
+  return out;
+}
+
+/**
+ * Hair colour guard: the edit model tends to repaint hair lighter or more golden than it is.
+ * Measure the hair colour in the ORIGINAL photo and in the result, then move the result's hair back
+ * to the original tint (full correction) and most of the way back in brightness. Runs in the browser.
+ */
+export async function keepHairColor(orig: HTMLCanvasElement, result: HTMLCanvasElement): Promise<boolean> {
+  try {
+    const mo = await hairMask(orig);
+    const mr = await hairMask(result);
+    if (!mo || !mr) return false;
+    const W = result.width, H = result.height;
+    const od = orig.getContext("2d")!.getImageData(0, 0, orig.width, orig.height).data;
+    const rctx = result.getContext("2d")!;
+    const img = rctx.getImageData(0, 0, W, H);
+    const rd = img.data;
+    // Measured on the darker 60% of the hair pixels only: that is the hair itself, without scalp that
+    // shines through a fade or sun glare, which would hide a real colour change in the average.
+    const stats = (d: Uint8ClampedArray, m: Float32Array) => {
+      const hist = new Uint32Array(256);
+      let total = 0;
+      for (let i = 0; i < m.length; i++) {
+        if (m[i] < 0.6) continue;
+        hist[Math.round(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2])]++;
+        total++;
+      }
+      if (!total) return null;
+      let cut = 0, acc = 0;
+      while (cut < 255 && acc + hist[cut] < total * 0.6) acc += hist[cut++];
+      let y = 0, cb = 0, cr = 0, n = 0;
+      for (let i = 0; i < m.length; i++) {
+        if (m[i] < 0.6) continue;
+        const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+        const l = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (l > cut) continue;
+        y += l;
+        cb += -0.169 * r - 0.331 * g + 0.5 * b;
+        cr += 0.5 * r - 0.419 * g - 0.081 * b;
+        n++;
+      }
+      return n ? { y: y / n, cb: cb / n, cr: cr / n, n: total } : null;
+    };
+    const so = stats(od, mo), sr = stats(rd, mr);
+    // Too little hair on either side (shaved head, back of a cap): nothing reliable to copy.
+    if (!so || !sr || so.n < mo.length * 0.004 || sr.n < mr.length * 0.002) return false;
+    const dcb = so.cb - sr.cb, dcr = so.cr - sr.cr;
+    // Short clipped hair shows scalp and is naturally a bit lighter, so brightness is pulled back only partly.
+    const gain = 1 + 0.7 * (Math.min(1.7, Math.max(0.55, so.y / Math.max(1, sr.y))) - 1);
+    if (Math.abs(dcb) < 1.5 && Math.abs(dcr) < 1.5 && Math.abs(gain - 1) < 0.03) return false;
+    for (let i = 0; i < mr.length; i++) {
+      const w = Math.min(1, Math.max(0, (mr[i] - 0.25) / 0.5));
+      if (!w) continue;
+      const r = rd[i * 4], g = rd[i * 4 + 1], b = rd[i * 4 + 2];
+      const y = (0.299 * r + 0.587 * g + 0.114 * b) * (1 + (gain - 1) * w);
+      const cb = -0.169 * r - 0.331 * g + 0.5 * b + dcb * w;
+      const cr = 0.5 * r - 0.419 * g - 0.081 * b + dcr * w;
+      rd[i * 4] = y + 1.402 * cr;
+      rd[i * 4 + 1] = y - 0.344 * cb - 0.714 * cr;
+      rd[i * 4 + 2] = y + 1.772 * cb;
+    }
+    rctx.putImageData(img, 0, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 type Pt = { x: number; y: number };
@@ -78,7 +178,7 @@ export async function hasFace(blob: Blob) {
  * Returns locked=false when no face can be found (e.g. back of the head), in which case the generated
  * image is returned as is, resized to the original frame.
  */
-export async function lockFace(original: Blob, generated: Blob, opts: { beardChanged?: boolean; tight?: boolean; keepHairline?: boolean } = {}): Promise<{ blob: Blob; locked: boolean }> {
+export async function lockFace(original: Blob, generated: Blob, opts: { beardChanged?: boolean; tight?: boolean; keepHairline?: boolean; keepColor?: boolean } = {}): Promise<{ blob: Blob; locked: boolean; reframed?: boolean }> {
   const orig = await blobToCanvas(original);
   const W = orig.width;
   const H = orig.height;
@@ -89,7 +189,10 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   gen.getContext("2d")!.drawImage(genRaw, 0, 0, W, H);
 
   const o = await detect(orig).catch(() => null);
-  if (!o) return { blob: await canvasToBlob(gen), locked: false };
+  if (!o) {
+    if (opts.keepColor) await keepHairColor(orig, gen);
+    return { blob: await canvasToBlob(gen), locked: false };
+  }
 
   const g = await detect(gen).catch(() => null);
   const base = canvasOf(W, H);
@@ -111,6 +214,10 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
     const scale = Math.hypot(sa, sb) / sg;
     const rot = Math.atan2(sb, sa);
     const o1 = { x: ox, y: oy }, g1 = { x: gx, y: gy };
+    // The model sometimes returns a different picture (zoomed, turned, another pose) instead of an edit.
+    // Fitting that into the frame would leave a tilted patch, so report it and let the caller ask again.
+    const shift = Math.hypot(ox - gx, oy - gy) / Math.max(W, H);
+    if (scale < 0.87 || scale > 1.15 || Math.abs(rot) > 0.14 || shift > 0.1) return { blob: await canvasToBlob(gen), locked: false, reframed: true };
     bctx.fillStyle = "#000";
     bctx.fillRect(0, 0, W, H);
     bctx.drawImage(orig, 0, 0); // fallback pixels at the edges after the transform
@@ -124,6 +231,9 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   } else {
     bctx.drawImage(gen, 0, 0);
   }
+
+  // 1b. Hair colour back to the client's own, before the original face goes on top.
+  if (opts.keepColor) await keepHairColor(orig, base);
 
   // 2. Mask: the face oval, cut a little above the eyebrows so the new hairline stays the model's.
   const browY = Math.min(...BROWS.map((i) => o[i].y));

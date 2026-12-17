@@ -25,7 +25,7 @@ const beardText = (b: BeardSpec): string => {
     case "stubble": return `short, even stubble about ${b.guardMm || 2} mm long${lines}`;
     case "short": return `a short, neat beard trimmed evenly to about ${b.guardMm || 6} mm${lines}`;
     case "full": return `a full, dense beard about ${b.guardMm || 20} mm long${lines}`;
-    case "goatee": return "a goatee: hair only on the chin and around the mouth, cheeks clean-shaven";
+    case "goatee": return "a neat goatee: a short chin beard joined to a mustache in one tidy ring around the mouth, with a crisp, clean, symmetrical outline. The cheeks, the jawline and the neck are completely clean-shaven smooth skin with no stubble, no stray hairs and no shadow line along the jaw";
     case "mustache": return "a mustache only: cheeks, chin and neck clean-shaven";
     default: return "";
   }
@@ -114,7 +114,7 @@ export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfi
     cut,
     spec.lineUp ? "Crisp line-up at the hairline and around the ears." : "",
     fringe ? "" : "No hair falls on the forehead: the forehead is fully bare skin up to the hairline.",
-    beard ? `Facial hair: ${beardText(spec.beard!)}, real skin with pores where it is shaved.` : "",
+    beard ? `Facial hair: ${beardText(spec.beard!)}, real skin with pores where it is shaved, no new moles or marks.` : "",
     spec.notes ? `Barber notes: ${spec.notes}` : "",
     hasStyleRef ? "The second image shows the same person with this finished haircut from another angle: match its lengths and lines, keep the pose and framing of the first image." : "",
     `Keep the person's own natural hair color, the same shade as in the photo, matte, not lighter, not blonde, not bleached, not dyed.${profile?.promptNotes ? ` Real hair: ${profile.promptNotes}` : ""}`,

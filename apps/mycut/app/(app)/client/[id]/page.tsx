@@ -70,12 +70,14 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   const putResult = useCallback(async (sessionId: string, a: Angle, generated: Blob) => {
     const fresh = (await getClient(id))!;
     const s = fresh.sessions.find((x) => x.id === sessionId);
-    if (!s) return;
-    const { blob, locked } = await lockFace(fresh.photos[a]!, generated, { beardChanged: changesBeard(s.spec), tight: Boolean(s.spec.women), keepHairline: !s.spec.women && !["crop-fringe", "textured"].includes(s.spec.topStyle) });
+    if (!s) return false;
+    const { blob, locked, reframed } = await lockFace(fresh.photos[a]!, generated, { beardChanged: changesBeard(s.spec), tight: Boolean(s.spec.women), keepColor: !s.spec.women || s.spec.women.color === "keep", keepHairline: !s.spec.women && !["crop-fringe", "textured"].includes(s.spec.topStyle) });
+    if (reframed) return false; // not an edit of this photo: do not keep it
     s.results[a] = blob;
     s.locked[a] = locked;
     setClient({ ...fresh });
     await saveClient(fresh);
+    return true;
   }, [id]);
 
   /** Make sure one angle of one session has a picture. Always generated from the ORIGINAL photo. */
@@ -93,8 +95,13 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
       const style = s.results.front ?? Object.values(s.results)[0];
       const r = await generate(c.photos[a]!, c.extras, s.spec, a, c.profile, style);
       if (r.ok) {
-        await putResult(sessionId, a, r.blob);
-        mark(k);
+        let kept = await putResult(sessionId, a, r.blob);
+        if (!kept) {
+          // One more try, this time without the second reference picture, which is what usually pulls the framing away.
+          const again = await generate(c.photos[a]!, c.extras, s.spec, a, c.profile);
+          kept = again.ok ? await putResult(sessionId, a, again.blob) : false;
+        }
+        mark(k, kept ? undefined : "error");
       } else if (r.manual) mark(k, "manual");
       else {
         setErr(r.error);
