@@ -72,7 +72,8 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     const s = fresh.sessions.find((x) => x.id === sessionId);
     if (!s) return false;
     const { blob, locked, reframed } = await lockFace(fresh.photos[a]!, generated, { beardChanged: changesBeard(s.spec), tight: Boolean(s.spec.women), keepColor: !s.spec.women || s.spec.women.color === "keep", keepHairline: !s.spec.women && !["crop-fringe", "textured"].includes(s.spec.topStyle) });
-    if (reframed) return false; // not an edit of this photo: do not keep it
+    // Kept only when the original face is really in it. A different picture, or one we could not check, is never shown.
+    if (reframed || !locked) return false;
     s.results[a] = blob;
     s.locked[a] = locked;
     setClient({ ...fresh });
@@ -85,7 +86,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     const k = key(sessionId, a);
     const c = await getClient(id);
     const s = c?.sessions.find((x) => x.id === sessionId);
-    if (!c || !s || s.results[a] || !c.photos[a] || inflight.current.has(k)) return;
+    if (!c || !s || (s.results[a] && s.locked[a] !== false) || !c.photos[a] || inflight.current.has(k)) return;
     if (imageApi === false) return mark(k, "manual"); // no image provider: the barber makes the picture by hand
     inflight.current.add(k);
     mark(k, "working");
@@ -101,6 +102,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
           const again = await generate(c.photos[a]!, c.extras, s.spec, a, c.profile);
           kept = again.ok ? await putResult(sessionId, a, again.blob) : false;
         }
+        if (!kept) setErr("face");
         mark(k, kept ? undefined : "error");
       } else if (r.manual) mark(k, "manual");
       else {
@@ -183,7 +185,8 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
 
   const session = client.sessions.find((s) => s.id === viewId) ?? null;
   const st = session ? status[key(session.id, angle)] : undefined;
-  const result = session?.results[angle];
+  // A picture whose face could not be locked (saved by an earlier version) is not shown; it is made again.
+  const result = session && session.locked[angle] !== false ? session.results[angle] : undefined;
   if (result) stale.current[angle] = result;
   const after = result ?? (st === "working" ? stale.current[angle] : undefined);
   const done = client.sessions.filter((s) => Object.keys(s.results).length);
@@ -346,7 +349,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
         </div>
         {session?.approved && (
           <div className="grid g4">
-            {angles.map((a) => session.results[a.id] && (
+            {angles.map((a) => session.results[a.id] && session.locked[a.id] !== false && (
               <div key={a.id}><Img blob={session.results[a.id]} className="thumb" /><div className="small muted">{a.label}</div></div>
             ))}
           </div>

@@ -280,7 +280,7 @@ function alphaCanvas(m: Float32Array, W: number, H: number) {
  * really is an edit of this photo, pull its hair colour back to the client's own, then copy the allowed area.
  *
  * reframed=true: the model returned a different picture (other zoom, pose or person). Nothing is kept.
- * locked=false: the regions could not be read, so the generated picture is returned as it came.
+ * locked=false: the regions could not be read. The caller must not show that picture: its face is not guaranteed.
  */
 export async function lockFace(original: Blob, generated: Blob, opts: { beardChanged?: boolean; tight?: boolean; keepHairline?: boolean; keepColor?: boolean } = {}): Promise<{ blob: Blob; locked: boolean; reframed?: boolean }> {
   const orig = await blobToCanvas(original);
@@ -318,8 +318,13 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
   const n = W * H;
   const zone = new Float32Array(n);
   // Face box of the original, for the beard area and for "is there any head here".
+  // Counted per row, and a row counts only when a real stretch of it is face: one stray pixel in the sky must not move the box.
   let fTop = H, fBot = 0;
-  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) if (ro.face[y * W + x] > 0.6) { if (y < fTop) fTop = y; if (y > fBot) fBot = y; }
+  for (let y = 0; y < H; y += 2) {
+    let c = 0;
+    for (let x = 0; x < W; x += 2) if (ro.face[y * W + x] > 0.6) c++;
+    if (c > W * 0.02) { if (y < fTop) fTop = y; if (y > fBot) fBot = y; }
+  }
   const beardFrom = o ? o[NOSE_BASE].y : fTop + (fBot - fTop) * 0.64;
   for (let i = 0; i < n; i++) {
     // Hair that was there (it may get shorter or go) and hair that is there now.
