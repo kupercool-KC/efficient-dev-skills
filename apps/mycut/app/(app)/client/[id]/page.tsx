@@ -13,6 +13,9 @@ import { BEARD_STYLES, HAIR_TWEAKS, WOMEN_GROUPS, WOMEN_TWEAKS, setBeard, setWom
 import { BarberMap } from "@/components/BarberMap";
 import { Compare } from "@/components/Compare";
 import { Turn } from "@/components/Turn";
+import { Spin } from "@/components/Spin";
+import { ScanCapture } from "@/components/ScanCapture";
+import { keysOf, viewOf } from "@/lib/scan";
 import { Img } from "@/components/Img";
 import { SpecEditor } from "@/components/SpecEditor";
 import { SidesGauge } from "@/components/SidesGauge";
@@ -38,6 +41,9 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   const [analyzeErr, setAnalyzeErr] = useState("");
   const [approving, setApproving] = useState(false);
   const [photoErr, setPhotoErr] = useState("");
+  const [mode, setMode] = useState<"photos" | "spin">("photos");
+  const [scanning, setScanning] = useState(false);
+  const [spinAt, setSpinAt] = useState<{ id: string; n: number; of: number; quota?: boolean } | null>(null);
   const inflight = useRef(new Set<string>());
   const stale = useRef<Partial<Record<Angle, Blob>>>({}); // last picture shown per angle, kept on screen while the next one is made
 
@@ -130,6 +136,65 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     }
   }, [id, putResult, imageApi, mark]);
 
+  /** The same haircut on 8 stops around the head scan, one after the other. Each one is built on its own original frame. */
+  const ensureSpin = useCallback(async (sessionId: string) => {
+    const k0 = `spin|${sessionId}`;
+    if (inflight.current.has(k0)) return;
+    inflight.current.add(k0);
+    try {
+      const first = await getClient(id);
+      const n = first?.scan?.length ?? 0;
+      if (!n) return;
+      const keys = keysOf(n);
+      for (let j = 0; j < keys.length; j++) {
+        const k = keys[j];
+        const c = await getClient(id);
+        const s = c?.sessions.find((x) => x.id === sessionId);
+        if (!c?.scan?.[k] || !s) return;
+        if (s.spin?.[k]) continue;
+        setSpinAt({ id: sessionId, n: j + 1, of: keys.length });
+        const style = Object.values(s.spin ?? {})[0] ?? (s.locked.front !== false ? s.results.front : undefined);
+        const opts = { beardChanged: changesBeard(s.spec), tight: Boolean(s.spec.women), keepColor: !s.spec.women || s.spec.women.color === "keep", keepHairline: !s.spec.women && !["crop-fringe", "textured"].includes(s.spec.topStyle) };
+        let kept: Blob | undefined;
+        for (const ref of style ? [style, undefined] : [undefined]) {
+          const r = await generate(c.scan[k], c.extras, s.spec, "front", c.profile, ref, viewOf(k, n));
+          if (!r.ok) {
+            if (r.error === "quota") { setSpinAt({ id: sessionId, n: j, of: keys.length, quota: true }); return; }
+            break;
+          }
+          const l = await lockFace(c.scan[k], r.blob, opts);
+          if (l.locked && !l.reframed) { kept = l.blob; break; }
+        }
+        if (!kept) continue; // this stop stays out of the turn rather than showing a picture we could not check
+        const fresh = (await getClient(id))!;
+        const fs = fresh.sessions.find((x) => x.id === sessionId);
+        if (!fs) return;
+        (fs.spin ??= {})[k] = kept;
+        setClient({ ...fresh });
+        await saveClient(fresh);
+      }
+      setSpinAt(null);
+    } catch {
+      setSpinAt(null);
+    } finally {
+      inflight.current.delete(k0);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    if (mode === "spin" && viewId && api?.imageApi) ensureSpin(viewId);
+  }, [mode, viewId, api, ensureSpin]);
+
+  /** A new head scan replaces the old one; haircut pictures made on the old frames no longer fit. */
+  const saveScan = async (frames: Blob[]) => {
+    setScanning(false);
+    const c = (await getClient(id))!;
+    c.scan = frames;
+    c.sessions.forEach((x) => { x.spin = {}; });
+    await persist(c);
+    setMode("spin");
+  };
+
   // Whenever the shown haircut or the angle changes, fetch that picture if it is missing.
   useEffect(() => {
     if (viewId && api) ensure(viewId, angle);
@@ -141,7 +206,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
     const c = (await getClient(id))!;
     const same = c.sessions.find((s) => specKey(s.spec) === specKey(next));
     if (same) return setViewId(same.id);
-    c.sessions = c.sessions.filter((s) => Object.keys(s.results).length); // drop attempts that never got a picture
+    c.sessions = c.sessions.filter((s) => Object.keys(s.results).length || Object.keys(s.spin ?? {}).length); // drop attempts that never got a picture
     const s: Session = { id: newId(), createdAt: Date.now(), spec: next, results: {}, locked: {}, approved: false };
     c.sessions.push(s);
     await persist(c);
@@ -202,7 +267,9 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   const result = session && session.locked[angle] !== false ? session.results[angle] : undefined;
   if (result) stale.current[angle] = result;
   const after = result ?? (st === "working" ? stale.current[angle] : undefined);
-  const done = client.sessions.filter((s) => Object.keys(s.results).length);
+  const scanKeys = client.scan?.length ? keysOf(client.scan.length) : [];
+  const spinFrames = session ? scanKeys.map((k) => session.spin?.[k]).filter((b): b is Blob => Boolean(b)) : [];
+  const done = client.sessions.filter((s) => Object.keys(s.results).length || Object.keys(s.spin ?? {}).length);
   const plan = barberPlan(session?.spec ?? spec);
   const beard = (session?.spec ?? spec).beard?.style ?? "keep";
   const women = client.gender === "women";
@@ -226,18 +293,43 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
 
   return (
     <div className="stack enter">
+      {scanning && <ScanCapture onDone={saveScan} onClose={() => setScanning(false)} />}
       <div className="studio">
         {/* The picture */}
         <section className="stage noprint">
           <div className="row spread">
             <h1 style={{ margin: 0 }}>{client.name}</h1>
           </div>
+          {client.scan?.length ? (
+            <div className="row spread">
+              <div className="tabs" role="tablist">
+                <button role="tab" aria-selected={mode === "photos"} className={mode === "photos" ? "on" : ""} onClick={() => setMode("photos")}>לפני ואחרי</button>
+                <button role="tab" aria-selected={mode === "spin"} className={mode === "spin" ? "on" : ""} onClick={() => setMode("spin")}>סיבוב 360</button>
+              </div>
+              <button className="btn small ghost" onClick={() => setScanning(true)}>צילום סיבוב חדש</button>
+            </div>
+          ) : (
+            <button className="btn small" style={{ justifySelf: "start" }} onClick={() => setScanning(true)}>הוספת סיבוב 360 של הראש</button>
+          )}
+          {mode === "spin" && client.scan?.length ? (
+            <>
+              <Spin
+                frames={spinFrames.length ? spinFrames : client.scan}
+                label={spinFrames.length ? "אחרי" : "התמונה המקורית"}
+                busy={session && spinAt?.id === session.id && !spinAt.quota ? `מכינים את התספורת סביב הראש: ${spinAt.n} מתוך ${spinAt.of}` : undefined}
+                note={!session ? "בחרו תספורת מהספרייה, והיא תופיע כאן סביב כל הראש." : spinAt?.quota ? "הגענו למכסת התמונות להיום. מה שכבר הוכן נשמר." : undefined} />
+              <div className="small muted">גררו על התמונה ימינה ושמאלה כדי לסובב את הראש.{session && spinFrames.length ? ` התספורת מוצגת ב־${spinFrames.length} נקודות סביב הראש.` : ""}</div>
+            </>
+          ) : (
+            <>
           <Compare before={client.photos[angle]} after={after} busy={st === "working"} note={
             !session ? "בחרו תספורת מהספרייה, והיא תופיע כאן על התמונה." :
             st === "error" && err !== "quota" ? <>התספורת לא הוכנה על התמונה הזו. <button className="btn small" onClick={() => { mark(key(session.id, angle)); ensure(session.id, angle); }}>לנסות שוב</button></> :
             undefined} />
           <Turn angles={angles.map((a) => a.id)} value={angle} onChange={setAngle} />
           {angles.length > 1 && <div className="small muted">גררו את הנקודה כדי לראות את אותה תספורת מכל צד שצולם. גררו על התמונה כדי להשוות לפני ואחרי.</div>}
+            </>
+          )}
           <div className="row spread" style={{ minHeight: 26 }}>
             <b className="small">{session ? specTitle(session.spec) : "התמונה המקורית. בחרו תספורת כדי לראות אותה כאן."}</b>
             {result && session!.locked[angle] && <span className="badge ok"><Icon name="lock" size={13} /> הפנים המקוריות</span>}
@@ -250,6 +342,13 @@ null
             <ManualAngle angle={angle} photo={client.photos[angle]!} spec={session.spec} profile={client.profile}
               onResult={async (b) => { mark(key(session.id, angle), "working"); await putResult(session.id, angle, b); mark(key(session.id, angle)); }} />
           )}
+        </section>
+
+        {/* The choices */}
+        <aside className="controls noprint">
+          {session && (
+            <div className="panel stack">
+              <h2>כיוון התספורת</h2>
           {session && !session.spec.women && session.spec.sides !== "same-as-top" && (
             <SidesGauge spec={session.spec} onChange={show} />
           )}
@@ -263,10 +362,8 @@ null
               </div>
             </div>
           )}
-        </section>
-
-        {/* The choices */}
-        <aside className="controls noprint">
+            </div>
+          )}
           {api?.textApi && (
             <HairAnalysis profile={client.profile} analyzing={analyzing} error={analyzeErr} onRun={runAnalysis} onPick={applyText} />
           )}

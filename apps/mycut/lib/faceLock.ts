@@ -333,6 +333,36 @@ export async function lockFace(original: Blob, generated: Blob, opts: { beardCha
     if (opts.beardChanged && (i / W) > beardFrom) z = Math.max(z, ro.face[i]); // only where the original has face: the ear and neck of the new picture are never copied
     zone[i] = z > 0.35 ? 1 : 0;
   }
+  // Thin strands that fall on the forehead are too fine for the region map: it calls them skin, so they would
+  // stay in the picture after the hair was cut. On the forehead (front photos), a pixel that is clearly darker in
+  // the original than in the new picture, where the new picture shows bare skin, is such a strand: let it change.
+  if (o && opts.keepHairline) {
+    const browY = Math.min(...BROWS.map((i) => o[i].y));
+    const faceH = o[CHIN].y - browY;
+    const y0 = Math.max(0, Math.round(browY - faceH * 0.75)), y1 = Math.round(browY - faceH * 0.04);
+    const x0 = Math.max(0, Math.round(o[234].x)), x1 = Math.min(W - 1, Math.round(o[454].x));
+    if (y1 > y0 && x1 > x0) {
+      const od = orig.getContext("2d")!.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      const gd = bctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      const w = x1 - x0, h = y1 - y0;
+      const diff = new Float32Array(w * h);
+      const skin: number[] = [];
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const k = y * w + x, i = (y + y0) * W + x + x0;
+        diff[k] = (0.299 * gd[k * 4] + 0.587 * gd[k * 4 + 1] + 0.114 * gd[k * 4 + 2]) - (0.299 * od[k * 4] + 0.587 * od[k * 4 + 1] + 0.114 * od[k * 4 + 2]);
+        if (ro.face[i] > 0.6 && rg.face[i] > 0.6 && (x + y) % 3 === 0) skin.push(diff[k]);
+      }
+      if (skin.length > 50) {
+        // The usual difference between the two pictures on plain skin (overall lighting), taken out first.
+        skin.sort((p, q) => p - q);
+        const usual = skin[skin.length >> 1];
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const k = y * w + x, i = (y + y0) * W + x + x0;
+          if (diff[k] - usual > 13 && rg.hair[i] < 0.35 && rg.face[i] > 0.4 && ro.face[i] + ro.hair[i] > 0.4) zone[i] = 1;
+        }
+      }
+    }
+  }
   const soft = canvasOf(W, H);
   const sctx = soft.getContext("2d")!;
   const feather = Math.max(2, W * (opts.tight ? 0.006 : 0.01));
@@ -392,6 +422,17 @@ export async function facesFront(blob: Blob): Promise<boolean | null> {
     if (!f) return null;
     const t = (f[1].x - f[234].x) / (f[454].x - f[234].x); // where the nose tip sits between the two cheeks
     return Math.abs(t - 0.5) < 0.2;
+  } catch {
+    return null;
+  }
+}
+
+/** How far the face is from looking straight at the camera: 0 = straight. null when no face is found. */
+export async function frontScore(blob: Blob): Promise<number | null> {
+  try {
+    const f = await detect(await blobToCanvas(blob, 512));
+    if (!f) return null;
+    return Math.abs((f[1].x - f[234].x) / (f[454].x - f[234].x) - 0.5);
   } catch {
     return null;
   }

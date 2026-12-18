@@ -7,10 +7,11 @@ const KEY = "mycut-code";
 export const getCode = () => (typeof localStorage === "undefined" ? "" : localStorage.getItem(KEY) ?? "");
 export const setCode = (c: string) => localStorage.setItem(KEY, c.trim());
 
-type Meta = Omit<Client, "photos" | "extras" | "sessions"> & {
+type Meta = Omit<Client, "photos" | "extras" | "sessions" | "scan"> & {
+  scan?: string[];
   photos: Partial<Record<Angle, string>>;
   extras: string[];
-  sessions: (Omit<Session, "results"> & { results: Partial<Record<Angle, string>> })[];
+  sessions: (Omit<Session, "results" | "spin"> & { results: Partial<Record<Angle, string>>; spin?: Record<number, string> })[];
   deleted?: boolean;
   savedAt: number;
 };
@@ -53,9 +54,14 @@ function describe(c: Client): { meta: Meta; files: [string, Blob][] } {
   const sessions = c.sessions.map((s) => {
     const results: Partial<Record<Angle, string>> = {};
     for (const [a, b] of Object.entries(s.results) as [Angle, Blob][]) results[a] = name(`r-${s.id}-${a}`, b);
-    return { ...s, results };
+    const spin: Record<number, string> = {};
+    for (const [k, b] of Object.entries(s.spin ?? {})) spin[Number(k)] = name(`q-${s.id}-${k}`, b);
+    return { ...s, results, spin };
   });
-  return { meta: { ...c, photos, extras, sessions, savedAt: Date.now() }, files };
+  // The scan gets a stamp in its file names, so a new scan of the same client does not reuse the old files.
+  const stamp = c.scan?.length ? `${c.scan.length}-${c.scan[0].size}` : "";
+  const scan = c.scan?.map((b, i) => name(`s-${stamp}-${i}`, b));
+  return { meta: { ...c, photos, extras, sessions, scan, savedAt: Date.now() }, files };
 }
 
 const queue = new Map<string, ReturnType<typeof setTimeout>>();
@@ -107,7 +113,7 @@ export async function syncAll(): Promise<{ ok: boolean; pulled: number; pushed: 
     const mine = local.get(id);
     if (meta.deleted) { if (mine) { await removeLocal(id); local.delete(id); pulled++; } continue; }
     let changed = false;
-    const { savedAt: _at, deleted: _del, photos: _p, extras: _x, sessions: _s, ...rest } = meta;
+    const { savedAt: _at, deleted: _del, photos: _p, extras: _x, sessions: _s, scan: _sc, ...rest } = meta;
     const c: Client = mine ?? { ...rest, photos: {}, extras: [], sessions: [] };
     if (!mine) {
       for (const [a, n] of Object.entries(meta.photos) as [Angle, string][]) { const b = await file(`${id}/${n}`); if (b) c.photos[a] = b; }
@@ -116,12 +122,21 @@ export async function syncAll(): Promise<{ ok: boolean; pulled: number; pushed: 
     }
     for (const s of meta.sessions) {
       let have = c.sessions.find((x) => x.id === s.id);
-      if (!have) { have = { ...s, results: {} }; c.sessions.push(have); changed = true; }
+      if (!have) { have = { ...s, results: {}, spin: {} }; c.sessions.push(have); changed = true; }
+      for (const [k, n] of Object.entries(s.spin ?? {})) {
+        if (have.spin?.[Number(k)]) continue;
+        const b = await file(`${id}/${n}`);
+        if (b) { (have.spin ??= {})[Number(k)] = b; changed = true; }
+      }
       for (const [a, n] of Object.entries(s.results) as [Angle, string][]) {
         if (have.results[a]) continue;
         const b = await file(`${id}/${n}`);
         if (b) { have.results[a] = b; changed = true; }
       }
+    }
+    if (!c.scan?.length && meta.scan?.length) {
+      const fs = await Promise.all(meta.scan.map((n) => file(`${id}/${n}`)));
+      if (fs.every(Boolean)) { c.scan = fs as Blob[]; changed = true; }
     }
     if (changed) { c.sessions.sort((x, y) => x.createdAt - y.createdAt); await putLocal(c); local.set(id, c); pulled++; }
   }

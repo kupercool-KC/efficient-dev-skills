@@ -64,9 +64,9 @@ const W_TEXTURE: Record<WomenSpec["texture"], string> = {
 };
 const W_PART: Record<WomenSpec["part"], string> = { keep: "same parting as in the photo", middle: "middle parting", side: "side parting" };
 
-function womenPrompt(w: WomenSpec, spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false): string {
+function womenPrompt(w: WomenSpec, spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false, view?: string): string {
   return [
-    `Edit this photo (${VIEW[angle]}) of a real person. Change ONLY the hair on the head, to this look:`,
+    `Edit this photo (${view ?? VIEW[angle]}) of a real person. Change ONLY the hair on the head, to this look:`,
     `- Length: ${W_LENGTH[w.length]}.`,
     `- Cut: ${W_SHAPE[w.shape]}.`,
     `- Fringe: ${W_BANGS[w.bangs]}.`,
@@ -97,8 +97,8 @@ const VIEW: Record<Angle, string> = {
  */
 const MATCH = "- A second image is attached: the SAME person from another angle, already with this finished haircut. Match it exactly: same lengths, same fade height, same position and width of every line, same hair color. Use it only as a haircut reference. Keep the pose, angle and framing of the FIRST image.";
 
-export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false): string {
-  if (spec.women) return womenPrompt(spec.women, spec, angle, profile, hasStyleRef);
+export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfile, hasStyleRef = false, view?: string): string {
+  if (spec.women) return womenPrompt(spec.women, spec, angle, profile, hasStyleRef, view);
   const beard = changesBeard(spec);
   const mohawk = spec.topStyle === "mohawk-strip";
   const guard = spec.sides === "skin-zero-hard" ? "" : spec.sidesGuardMm > 0 ? `. The shortest part is about ${spec.sidesGuardMm} mm of hair, not bare skin` : ". The shortest part is bare skin";
@@ -110,7 +110,7 @@ export function buildPrompt(spec: HaircutSpec, angle: Angle, profile?: HairProfi
       : `Sides and back: ${SIDES[spec.sides]}${guard}. Top: about ${spec.topLengthCm} cm long, ${TOP[spec.topStyle]}.`;
   const fringe = spec.topStyle === "crop-fringe" || spec.topStyle === "textured";
   return [
-    `Change only the haircut${beard ? " and the facial hair" : ""} in this photo (${VIEW[angle]}).`,
+    `Change only the haircut${beard ? " and the facial hair" : ""} in this photo (${view ?? VIEW[angle]}).`,
     cut,
     spec.lineUp ? "Crisp line-up at the hairline and around the ears." : "",
     fringe ? "" : "No hair falls on the forehead: the forehead is fully bare skin up to the hairline.",

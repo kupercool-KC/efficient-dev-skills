@@ -7,6 +7,7 @@ import { newId, saveClient } from "@/lib/db";
 import { blobToCanvas, canvasToBlob, facesFront, hasFace } from "@/lib/faceLock";
 import { sortPhotos } from "@/lib/client-api";
 import { Img } from "@/components/Img";
+import { ScanCapture } from "@/components/ScanCapture";
 
 const shrink = async (f: Blob) => canvasToBlob(await blobToCanvas(f, 1600));
 
@@ -22,6 +23,20 @@ export default function NewClient() {
   const [saving, setSaving] = useState(false);
   const inputs = useRef<Partial<Record<Angle, HTMLInputElement | null>>>({});
 
+  const [scan, setScan] = useState<Blob[]>();
+  const [scanning, setScanning] = useState(false);
+  /** The head scan also fills the still photos that are missing: front, back and the two sides. */
+  const tookScan = async (frames: Blob[]) => {
+    setScanning(false);
+    setScan(frames);
+    const n = frames.length;
+    let a = frames[Math.round(n / 4)], b = frames[Math.round((3 * n) / 4)];
+    const kinds = await sortPhotos([a, b]).catch(() => null);
+    if (kinds?.[0] === "left" || kinds?.[1] === "right") [a, b] = [b, a];
+    const next = { front: frames[0], right: a, left: b, back: frames[Math.round(n / 2)], ...photos };
+    setPhotos(next);
+    checkFront(next.front);
+  };
   const [sorting, setSorting] = useState(false);
   // A side or back slot that holds a photo taken from the front gives a wrong picture later, so say it now.
   const [misplaced, setMisplaced] = useState<Angle[]>([]);
@@ -77,13 +92,14 @@ export default function NewClient() {
 
   const save = async () => {
     setSaving(true);
-    const c: Client = { id: newId(), name: name.trim(), gender, phone: phone.trim() || undefined, createdAt: Date.now(), consent, photos, extras, sessions: [] };
+    const c: Client = { id: newId(), name: name.trim(), gender, phone: phone.trim() || undefined, createdAt: Date.now(), consent, photos, extras, scan, sessions: [] };
     await saveClient(c);
     router.push(`/client/${c.id}`);
   };
 
   return (
     <div className="stack enter">
+      {scanning && <ScanCapture onDone={tookScan} onClose={() => setScanning(false)} />}
       <h1>לקוח חדש</h1>
       <div className="tabs" role="tablist" style={{ justifySelf: "start" }}>
         {([["men", "גבר"], ["women", "אישה"]] as const).map(([g, t]) => (
@@ -104,6 +120,8 @@ export default function NewClient() {
           {sorting ? <><span className="spin" /> מסדר את התמונות…</> : <><Icon name="camera" /> העלאת כל התמונות יחד</>}
           <input hidden type="file" accept="image/*" multiple disabled={sorting} onChange={(e) => { pickMany(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
         </label>
+        <button className="btn big" onClick={() => setScanning(true)}><Icon name="camera" /> {scan ? "סיבוב 360 צולם. לצלם שוב" : "צילום סיבוב 360 של הראש"}</button>
+        <p className="muted small" style={{ margin: 0 }}>סיבוב אחד של הכיסא מול הטלפון. ממנו נוצרות גם תמונות החזית, הצדדים והעורף, ואפשר יהיה לסובב את הראש ולראות את התספורת מכל כיוון.</p>
         <p className="muted small" style={{ margin: 0 }}>בוחרים את כל התמונות בבת אחת, והאתר מסדר לבד איזו חזית ואיזו צד. אפשר גם לצלם אחת אחת בלחיצה על משבצת.</p>
         <div className="grid g4">
           {ANGLES.map((a) => (

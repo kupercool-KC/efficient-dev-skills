@@ -12,7 +12,7 @@ export const blobToBase64 = (b: Blob) =>
 export type GenerateResult = { ok: true; blob: Blob } | { ok: false; manual: boolean; error: string };
 
 /** Ask the server to edit ONE original photo. Returns manual=true when no image API key is configured. */
-export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle, profile?: HairProfile, style?: Blob): Promise<GenerateResult> {
+export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, angle: Angle, profile?: HairProfile, style?: Blob, view?: string): Promise<GenerateResult> {
   const { blobToCanvas, canvasToBlob } = await import("./faceLock");
   const canvas = await blobToCanvas(photo, 1024);
   const small = await canvasToBlob(canvas);
@@ -21,6 +21,7 @@ export async function generate(photo: Blob, refs: Blob[], spec: HaircutSpec, ang
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       angle,
+      view,
       spec,
       profile,
       width: canvas.width,

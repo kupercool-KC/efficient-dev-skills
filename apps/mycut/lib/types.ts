@@ -44,6 +44,7 @@ export type Session = {
   spec: HaircutSpec;
   results: Partial<Record<Angle, Blob>>;
   locked: Partial<Record<Angle, boolean>>; // original face pasted back
+  spin?: Record<number, Blob>; // this haircut on frames of the head scan, by frame number
   approved: boolean;
 };
 
@@ -56,6 +57,7 @@ export type Client = {
   consent: boolean;
   photos: Partial<Record<Angle, Blob>>;
   extras: Blob[];
+  scan?: Blob[]; // frames of one walk around the head, the first one is the front
   sessions: Session[];
   profile?: HairProfile; // AI analysis of the original photos
 };

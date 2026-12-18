@@ -34,7 +34,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const oidc = req.headers.get("x-vercel-oidc-token");
   if (!imageProvider(oidc)) return NextResponse.json({ error: "no-image-api" }, { status: 501 });
-  const { angle, spec, image, refs, style, profile, width, height } = (await req.json()) as {
+  const { angle, spec, image, refs, style, profile, width, height, view: rawView } = (await req.json()) as {
     angle: Angle;
     spec: HaircutSpec;
     profile?: HairProfile;
@@ -43,17 +43,20 @@ export async function POST(req: Request) {
     style?: string;
     width?: number;
     height?: number;
+    view?: string;
   };
+  // Only our own fixed descriptions of the camera direction are accepted.
+  const view = typeof rawView === "string" && /^[a-z -]{4,40}$/.test(rawView) ? rawView : undefined;
   if (!image || !spec || !angle) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const base = { image, refs: refs ?? [], width: width ?? 768, height: height ?? 1024, oidc };
   try {
     if (style) {
       // First try with the finished haircut from another angle as a reference; fall back to the plain edit.
       try {
-        return NextResponse.json(await editImage({ ...base, style, prompt: buildPrompt(spec, angle, profile, true) }));
+        return NextResponse.json(await editImage({ ...base, style, prompt: buildPrompt(spec, angle, profile, true, view) }));
       } catch { /* fall through */ }
     }
-    return NextResponse.json(await editImage({ ...base, prompt: buildPrompt(spec, angle, profile) }));
+    return NextResponse.json(await editImage({ ...base, prompt: buildPrompt(spec, angle, profile, false, view) }));
   } catch (e) {
     const msg = (e as Error).message;
     // The free daily allowance of the image provider is used up; it renews at 00:00 UTC.

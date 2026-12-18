@@ -82,7 +82,7 @@ a.card:hover { transform: translateY(-2px); border-color: #3d3d47; }
 .chip:active { transform: scale(0.96); }
 .chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 
-.compare { position: relative; aspect-ratio: 3 / 4; max-height: 72vh; width: 100%; margin: 0 auto; overflow: hidden; border-radius: 20px; user-select: none; touch-action: pan-y; background: var(--panel-2); border: 1px solid var(--line); }
+.compare { position: relative; aspect-ratio: 3 / 4; max-height: max(320px, calc(100dvh - 290px)); width: 100%; margin: 0 auto; overflow: hidden; border-radius: 20px; user-select: none; touch-action: pan-y; background: var(--panel-2); border: 1px solid var(--line); }
 .compare img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .compare img.after { animation: fade 400ms var(--ease-out) both; }
 @keyframes fade { from { opacity: 0; } }
@@ -231,3 +231,20 @@ pre.prompt { white-space: pre-wrap; direction: ltr; text-align: left; font-size:
   .reel .cap .dots button { height: 4px; max-width: 34px; }
   .reel .nav { width: 34px; height: 34px; font-size: 15px; top: 46%; }
 }
+
+/* Head scan and 360 view */
+.scan { position: fixed; inset: 0; z-index: 100; height: 100dvh; background: #08080a; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.scan-view { position: relative; overflow: hidden; display: grid; place-items: center; }
+.scan-view video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-view svg { position: relative; height: 100%; max-width: 100%; pointer-events: none; }
+.scan-view .guide { fill: none; stroke: #fff; stroke-width: .7; stroke-dasharray: 2.4 2; opacity: .9; filter: drop-shadow(0 0 1px rgba(0,0,0,.9)); }
+.scan-view .progress { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50px 54px; transition: stroke-dashoffset 400ms linear; }
+.scan-count { position: absolute; font-size: 96px; font-weight: 800; text-shadow: 0 4px 24px rgba(0,0,0,.7); }
+.scan-x { position: absolute; top: 14px; inset-inline-start: 14px; }
+.scan-panel { display: grid; gap: 10px; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); justify-items: start; max-width: 100%; }
+.scan-panel ol { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; color: var(--muted); }
+.scan-panel .btn { justify-self: stretch; justify-content: center; }
+.spin360 { cursor: grab; touch-action: pan-y; outline: none; }
+.spin360:active { cursor: grabbing; }
+.spin360 img { transition: none; }
+.turn input.ring { flex: 1; accent-color: var(--accent); }
