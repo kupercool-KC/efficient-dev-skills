@@ -64,6 +64,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
         }
       } catch { /* leave the photos as they are */ }
       setClient(c ?? null);
+      if (c?.scan?.length) setMode("spin"); // a client with a head scan opens on the full turn
       const last = c?.sessions.filter((s) => Object.keys(s.results).length).at(-1) ?? c?.sessions.at(-1);
       if (last) {
         setSpec(last.spec);
@@ -137,7 +138,7 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   }, [id, putResult, imageApi, mark]);
 
   /** The same haircut on 8 stops around the head scan, one after the other. Each one is built on its own original frame. */
-  const ensureSpin = useCallback(async (sessionId: string) => {
+  const ensureSpin = useCallback(async (sessionId: string, all = false) => {
     const k0 = `spin|${sessionId}`;
     if (inflight.current.has(k0)) return;
     inflight.current.add(k0);
@@ -145,7 +146,9 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
       const first = await getClient(id);
       const n = first?.scan?.length ?? 0;
       if (!n) return;
-      const keys = keysOf(n);
+      // The 8 stops first; with all=true every frame after them, so the turn becomes continuous.
+      const stops = keysOf(n);
+      const keys = all ? [...stops, ...Array.from({ length: n }, (_, i) => i).filter((i) => !stops.includes(i))] : stops;
       for (let j = 0; j < keys.length; j++) {
         const k = keys[j];
         const c = await getClient(id);
@@ -268,7 +271,8 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
   if (result) stale.current[angle] = result;
   const after = result ?? (st === "working" ? stale.current[angle] : undefined);
   const scanKeys = client.scan?.length ? keysOf(client.scan.length) : [];
-  const spinFrames = session ? scanKeys.map((k) => session.spin?.[k]).filter((b): b is Blob => Boolean(b)) : [];
+  const spinFrames = session && client.scan ? client.scan.map((_, k) => session.spin?.[k]).filter((b): b is Blob => Boolean(b)) : [];
+  const stopsReady = Boolean(session) && scanKeys.length > 0 && scanKeys.every((k) => session!.spin?.[k]);
   const done = client.sessions.filter((s) => Object.keys(s.results).length || Object.keys(s.spin ?? {}).length);
   const plan = barberPlan(session?.spec ?? spec);
   const beard = (session?.spec ?? spec).beard?.style ?? "keep";
@@ -318,7 +322,10 @@ export default function Studio({ params }: { params: Promise<{ id: string }> }) 
                 label={spinFrames.length ? "אחרי" : "התמונה המקורית"}
                 busy={session && spinAt?.id === session.id && !spinAt.quota ? `מכינים את התספורת סביב הראש: ${spinAt.n} מתוך ${spinAt.of}` : undefined}
                 note={!session ? "בחרו תספורת מהספרייה, והיא תופיע כאן סביב כל הראש." : spinAt?.quota ? "הגענו למכסת התמונות להיום. מה שכבר הוכן נשמר." : undefined} />
-              <div className="small muted">גררו על התמונה ימינה ושמאלה כדי לסובב את הראש.{session && spinFrames.length ? ` התספורת מוצגת ב־${spinFrames.length} נקודות סביב הראש.` : ""}</div>
+              <div className="small muted">גררו על התמונה ימינה ושמאלה כדי לסובב את הראש.{session && spinFrames.length ? ` התספורת מוצגת ב־${spinFrames.length} מתוך ${client.scan.length} תמונות הסיבוב.` : ""}</div>
+              {session && stopsReady && spinFrames.length < client.scan.length && !spinAt && (
+                <button className="btn small" style={{ justifySelf: "start" }} onClick={() => ensureSpin(session.id, true)}>סיבוב חלק: להכין את התספורת על כל {client.scan.length} התמונות</button>
+              )}
             </>
           ) : (
             <>
